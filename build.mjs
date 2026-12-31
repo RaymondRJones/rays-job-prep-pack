@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { packager } from "@electron/packager";
+import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 const dir = "app/vendor/";
 fs.mkdirSync(dir, { recursive: true });
 for (const [pkg, files] of Object.entries({
@@ -53,6 +54,15 @@ if (process.argv.includes("--package")) {
     asar: true,
     ignore: /^\/(?!app(?:\/|$)|package\.json$)/,
     prune: false,
+  });
+  // Stop other programs from running their own code through the app.
+  await flipFuses(out + "/Ray Prep.exe", {
+    version: FuseVersion.V1,
+    [FuseV1Options.RunAsNode]: false,
+    [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+    [FuseV1Options.EnableNodeCliInspectArguments]: false,
+    [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
+    [FuseV1Options.OnlyLoadAppFromAsar]: true,
   });
   // Git's tar cannot write ZIP files, so use the one that ships with Windows.
   execFileSync(process.env.SystemRoot + "\\System32\\tar.exe", [

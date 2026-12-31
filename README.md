@@ -35,3 +35,7 @@ Records stay on this computer until you start an AI session. Each session sends 
 ## Build from source
 
 Use Windows x64 with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the portable folder and ZIP in `dist`. The ZIP is a local build artifact and is excluded from Git.
+
+## License
+
+[MIT](LICENSE)
