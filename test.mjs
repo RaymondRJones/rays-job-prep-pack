@@ -129,8 +129,27 @@ try {
     buffer: Buffer.from(pdf),
   });
   await p.waitForFunction(
-    () => document.querySelector("[name=resume]").value.length > 10,
+    () => document.querySelector("[name=resume]").value.length > 100,
   );
+  // A slow earlier import must not replace a newer file or a manual edit.
+  await p.evaluate(() => {
+    window.startDelayedImport = () => {
+      const picker = document.querySelector("#file");
+      const files = new DataTransfer();
+      files.items.add(new File(["old"], "slow.txt"));
+      picker.files = files.files;
+      picker.files[0].text = () =>
+        new Promise((resolve) => {
+          window.finishImport = () => resolve("Stale resume");
+        });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    window.startDelayedImport();
+  });
+  await fill("resume", "Manual edit");
+  await p.evaluate(() => window.finishImport());
+  assert.equal(await p.locator("[name=resume]").inputValue(), "Manual edit");
+  await p.evaluate(() => window.startDelayedImport());
   const docx = zipSync({
     "word/document.xml": strToU8(
       '<w:document xmlns:w="urn:w" xmlns:mc="urn:mc"><w:p><w:pPr><w:tabs><w:tab/></w:tabs></w:pPr><w:t>Acme</w:t><w:tab/><w:t>2024</w:t><w:br/><w:t>Engineer</w:t></w:p><w:p><mc:AlternateContent><mc:Choice><w:p><w:t>Skills</w:t></w:p></mc:Choice><mc:Fallback><w:p><w:t>Skills</w:t></w:p></mc:Fallback></mc:AlternateContent></w:p></w:document>',
@@ -147,6 +166,8 @@ try {
       document.querySelector("[name=resume]").value ===
       "Acme\t2024\nEngineer\nSkills",
   );
+  await p.evaluate(() => window.finishImport());
+  assert.match(await p.locator("[name=resume]").inputValue(), /Engineer/);
   await click("nav:Overview");
   await click("nav:Profile");
   assert.match(await p.locator("[name=resume]").inputValue(), /Engineer/);

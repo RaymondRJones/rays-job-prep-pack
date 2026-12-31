@@ -822,24 +822,29 @@ function validate(v) {
     JSON.parse(s.messages[1].content);
   }
 }
+let importRevision = 0;
 document.addEventListener("change", async (e) => {
   const el = e.target;
   if (el.id === "period") {
     range = parseInt(el.value.split(" ")[1]);
     render();
   }
-  if (el.id === "file" && el.files.length) {
+  if (el.id === "file") {
+    const revision = ++importRevision;
+    if (!el.files.length) return;
     const target = el.form.querySelector("textarea");
+    const current = () => revision === importRevision && target.isConnected;
     try {
       const text = await readFile(el.files[0]);
+      if (!current()) return;
       if (text.length > 500000)
         return toast("Choose a document with at most 500,000 characters.");
       if (!text.trim()) throw Error();
-      if (!target.isConnected) return;
       target.value = text;
       keepDraft(draftName(target), text);
       toast("Text imported. Review it before continuing.");
     } catch (err) {
+      if (!current()) return;
       console.error(err);
       toast(
         "Import failed. Use a file under 12 MB and at most 100 PDF pages, or paste the text.",
@@ -860,6 +865,8 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => {
+  if (e.target.matches('textarea[name="resume"], #run textarea'))
+    importRevision++;
   if (e.target.id === "search") {
     query = e.target.value;
     $("#rows").innerHTML = rows();
