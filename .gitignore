@@ -6,6 +6,9 @@ app/vendor/
 .env
 .env.*
 *.rjp
+*.pfx
+*.p12
+*.key
 workspace*.json*
 rayjobprep-*.json
 ray-prep-backup*.json

@@ -29,7 +29,9 @@ Tracking works without an agent. AI tools run one of these command-line agents, 
 | Codex | `npm install -g @openai/codex` | `codex login` |
 | Gemini | `npm install -g @google/gemini-cli` | Set `GEMINI_API_KEY`, or run `gemini` |
 
-Select **Connect agent**, choose one that shows **Ready**, pick a model and click **Use agent**. **Default** leaves the choice to the agent. New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request.
+Select **Connect agent**, choose a configured agent, pick a model and click **Use agent**. **Default** leaves the choice to the agent. **Test connection** sends one short check through the selected CLI without adding your profile or chat history. It counts toward provider usage and does not save a chat in RayJobPrep. A configured agent can still have an expired login or exhausted quota.
+
+New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request. RayJobPrep asks before sending a conversation to another provider on retry or sending the first message from a restored session. Canceling leaves your draft intact.
 
 RayJobPrep never stores or sends your passwords or tokens. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 
@@ -39,7 +41,7 @@ Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepar
 
 On first launch this version automatically encrypts the workspace and recovery copy in `%APPDATA%\Ray Prep` using Windows account protection through Electron safeStorage. Close older versions before upgrading. Older builds cannot read the upgraded files. This protects files at rest. Other programs running as you can still access your data. Old exports and previously quarantined files may still contain readable data.
 
-Under **Local data**, choose **Export encrypted backup** for recovery on this PC with the same Windows account. To change PCs, export unencrypted JSON first, transfer it securely, and remove the portable file when finished. Both formats include drafts and history. Restoring a trusted backup replaces personal data after confirmation and keeps your current agent for future replies. Sample data is excluded. Deleting a record can leave copies in old sessions, recovery files and exports.
+Under **Local data**, choose **Export encrypted backup** for recovery on this PC with the same Windows account. To change PCs, export unencrypted JSON first, transfer it securely, and remove the portable file when finished. Both formats include drafts and history. Restoring a trusted backup replaces personal data after confirmation and keeps your current agent selected. **Undo last restore** reopens the encrypted copy saved immediately before the last restore. This copy includes unsaved drafts and is replaced on the next restore or undo. Sample data is excluded. Deleting a record can leave copies in old sessions, recovery files and exports.
 
 The app limits document imports to 12 MB and 500,000 characters, PDFs to 100 pages, backups to 64 MiB and agent output to 4 MiB per request. CLI processes receive selected runtime variables and provider-specific authentication variables. Custom proxy and provider overrides may require configuration in the CLI itself. Gemini cache cleanup targets newly created directories for the current run. A crash or CLI update may leave copies behind.
 
@@ -48,6 +50,12 @@ Opening a job link shares the URL with your browser. Each AI session sends the t
 ## Build from source
 
 Use Windows x64 with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the portable folder and ZIP in `dist`. The ZIP is a local build artifact and is excluded from Git.
+
+### Signing a Windows build
+
+For a signed build, install the Windows SDK and a trusted code-signing certificate with its private key in the current user's Personal certificate store. Set `RAY_SIGNTOOL` to the absolute path of the SDK's `signtool.exe` and `RAY_CERT_THUMBPRINT` to the certificate's 40-character thumbprint without spaces. Run `npm run package:signed`. The command signs the executable after setting the Electron fuses, requests a timestamp and verifies the signature before creating a separate ZIP ending in `-signed.zip`. Keep private keys outside the project.
+
+Both packaging commands produce a SHA-256 checksum file next to the ZIP. Compare the result of `Get-FileHash` with a checksum from a trusted source before extracting the download.
 
 ## License
 

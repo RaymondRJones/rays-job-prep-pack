@@ -90,28 +90,47 @@ state.config = agentConfig(state.config);
 let data = state.real,
   page = "Overview",
   agent = 0,
-  role = "",
   session,
   filter = "",
   query = "",
   range = 7;
 const demo = () => data !== state.real;
-const save = () =>
-  api
-    .save(state)
-    .catch(() => toast("Save failed. Export a backup before closing."));
+let revision = 0,
+  savedRevision = 0,
+  canUndoRestore = loaded.canUndoRestore;
+async function save() {
+  clearTimeout(draftTimer);
+  const version = ++revision;
+  try {
+    await api.save(state);
+    savedRevision = Math.max(savedRevision, version);
+    return true;
+  } catch {
+    toast("Save failed. Export a backup before closing.");
+    return false;
+  }
+}
+window.addEventListener("beforeunload", (event) => {
+  if (revision === savedRevision) return;
+  if (api.flush(state)) savedRevision = revision;
+  else {
+    event.preventDefault();
+    event.returnValue = false;
+  }
+});
 // Unsaved text is kept with the workspace until its form is submitted.
 const drafts = () => (data.drafts ??= {});
 let draftTimer;
 function keepDraft(name, value) {
   drafts()[name] = value;
+  revision++;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(save, 500);
 }
 const draftName = (el) =>
   ({
     profile: "profile:" + el.name,
-    run: "tool:" + agent,
+    run: (el.name === "role" ? "role:" : "tool:") + agent,
     reply: "reply:" + session?.id,
     record: el.form?.dataset.draft + el.name,
   })[el.form?.id];
@@ -163,7 +182,6 @@ function go(next) {
   page = next;
   query = filter = "";
   session = null;
-  role = "";
   render();
   main.scrollTop = 0;
 }
@@ -473,10 +491,12 @@ async function configure() {
       list
         .map(
           (a) =>
-            `<label class="provider"><input type="radio" name="provider" value="${a.name}" ${a === current ? "checked" : ""}><span><b>${a.name}</b>${ready(a) ? "<p>Ready</p>" : `<p>${a.installed ? "Not signed in. Run in a terminal:" : "Not installed. Run in a terminal:"} <code>${esc(a.installed ? a.login : a.install)}</code></p>`}</span></label>`,
+            `<label class="provider"><input type="radio" name="provider" value="${a.name}" ${a === current ? "checked" : ""}><span><b>${a.name}</b>${ready(a) ? "<p>Configured</p>" : `<p>${a.installed ? "Not signed in. Run in a terminal:" : "Not installed. Run in a terminal:"} <code>${esc(a.installed ? a.login : a.install)}</code></p>`}</span></label>`,
         )
         .join("") +
-      '</div><div id="models"></div>' +
+      '</div><div id="models"></div><p>Testing sends one short test prompt through the selected CLI. No workspace data is included. Provider usage may apply.</p>' +
+      btn("testAgent", "Test connection", "send") +
+      '<p id="connection" role="status"></p>' +
       btn("config", "Check again", "refresh-cw", "link"),
     (v) => {
       if (!ready(list.find((a) => a.name === v.provider)))
@@ -496,6 +516,8 @@ async function configure() {
     const a = list.find(
       (a) => a.name === $("dialog [name=provider]:checked").value,
     );
+    $('[data-do="testAgent"]').disabled = !ready(a);
+    $("#connection").textContent = "";
     $("#models").innerHTML = select(
       "Model",
       "model",
@@ -504,7 +526,36 @@ async function configure() {
     );
   };
   $(".providers").onchange = showModels;
+  $("#models").onchange = () => ($("#connection").textContent = "");
   showModels();
+}
+async function testAgent(button) {
+  const form = button.form;
+  const status = $("#connection");
+  const { provider, model } = Object.fromEntries(new FormData(form));
+  const config = { provider, model: model === "Default" ? "" : model };
+  const id = uuid();
+  const stop = () => api.cancel(id);
+  dialog.addEventListener("close", stop, { once: true });
+  const controls = [
+    ...form.querySelectorAll('input,select,button:not([data-do="close"])'),
+  ];
+  controls.forEach((el) => (el.disabled = true));
+  status.textContent = "Checking " + agentName(config) + "… Close to stop.";
+  try {
+    const answer = await api.model(config, id, [
+      { role: "system", content: "This is a connectivity check." },
+      { role: "user", content: "Reply with OK." },
+    ]);
+    status.textContent = answer.error
+      ? "Connection failed. " + answer.error.slice(0, 300)
+      : agentName(config) + " responded successfully.";
+  } catch {
+    status.textContent = "Connection failed. Check your CLI and sign-in.";
+  } finally {
+    dialog.removeEventListener("close", stop);
+    controls.forEach((el) => (el.disabled = false));
+  }
 }
 function sidebarRefresh() {
   $(".model b").textContent = agentName(state.config);
@@ -591,6 +642,7 @@ function tools() {
       ) + cards(6)
     );
   const [title, , desc, label, action] = agents[agent];
+  const role = drafts()["role:" + agent];
   return (
     btn("nav:AI tools", "All tools", "arrow-left", "link") +
     heading(title, desc) +
@@ -649,6 +701,37 @@ function conversation() {
         : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary" title="Ctrl+Enter">Send reply</button></footer></form>`)
   );
 }
+function continueSession(answer) {
+  const s = session;
+  const retry = answer === undefined;
+  const target =
+    retry || s.restored || !s.config.provider ? { ...state.config } : s.config;
+  if (!target.provider) return configure();
+  const send = () => {
+    if (session !== s || running.has(s.id)) return;
+    s.config = target;
+    delete s.restored;
+    if (!retry) {
+      s.messages.push({ role: "user", content: answer });
+      delete drafts()["reply:" + s.id];
+    }
+    generate(s);
+  };
+  if (!s.restored && s.config.provider === target.provider) return send();
+  modal(
+    "Share conversation with " + target.provider + "?",
+    "<p>" +
+      (s.restored ? "This conversation came from a backup. " : "") +
+      "Sending will share the full conversation, including any resume and job notes in the session context, with " +
+      esc(agentName(target)) +
+      ". Future replies will use this agent.</p>",
+    () => {
+      dialog.close();
+      send();
+    },
+    "Share and send",
+  );
+}
 async function generate(s) {
   if (running.has(s.id)) return;
   running.add(s.id);
@@ -676,7 +759,44 @@ function backup() {
       btn("export", "Export encrypted backup", "download") +
       "<p>To move to another PC, export a readable JSON file. Anyone with that file can see your personal information.</p>" +
       btn("export:portable", "Export unencrypted JSON", "download") +
+      (canUndoRestore
+        ? btn("undoRestore", "Undo last restore", "rotate-ccw")
+        : "") +
       '<label>Restore a trusted backup<input id="restore" type="file" accept=".json,.rjp"></label>',
+  );
+}
+
+function confirmRestore(v) {
+  validateBackup(v);
+  if (running.size) return toast("Finish running sessions first.");
+  modal(
+    "Replace personal workspace?",
+    "<p>This replaces your records, profile, drafts and history. RayJobPrep will save one encrypted undo copy on this PC. Your current agent stays selected. You will be asked before sharing any restored chat.</p>",
+    async () => {
+      const form = dialog.querySelector("form");
+      form.inert = true;
+      const preventClose = (e) => e.preventDefault();
+      dialog.addEventListener("cancel", preventClose);
+      try {
+        for (const s of v.real.history) s.restored = true;
+        clearTimeout(draftTimer);
+        await api.replaceWorkspace(state, v.real);
+        canUndoRestore = true;
+        savedRevision = revision;
+        state.real = v.real;
+        data = state.real;
+        dialog.close();
+        go("Overview");
+        toast("Workspace restored. Undo is available in Local data.");
+      } catch {
+        save();
+        toast("Restore failed. Check available storage.");
+      } finally {
+        form.inert = false;
+        dialog.removeEventListener("cancel", preventClose);
+      }
+    },
+    "Replace data",
   );
 }
 function validate(v) {
@@ -730,27 +850,7 @@ document.addEventListener("change", async (e) => {
       const file = el.files[0];
       if (file.size > 64 * 1024 * 1024) return toast("Backup exceeds 64 MiB.");
       const v = await api.restore(new Uint8Array(await file.arrayBuffer()));
-      validateBackup(v);
-      if (!el.isConnected || !dialog.open) return;
-      if (running.size) return toast("Finish running sessions first.");
-      modal(
-        "Replace personal workspace?",
-        "<p>This replaces your records, profile, drafts and history. Your current agent stays selected. Restored conversations will use it when you reply.</p>",
-        async () => {
-          for (const s of v.real.history) s.config = { ...state.config };
-          clearTimeout(draftTimer);
-          try {
-            await api.save({ ...state, real: v.real });
-          } catch {
-            return toast("Restore failed. Check available storage.");
-          }
-          state.real = v.real;
-          data = state.real;
-          dialog.close();
-          go("Overview");
-        },
-        "Replace data",
-      );
+      if (el.isConnected && dialog.open) confirmRestore(v);
     } catch {
       toast(
         "Invalid RayJobPrep backup. Encrypted files require the original Windows account and PC.",
@@ -778,8 +878,9 @@ document.addEventListener("submit", (e) => {
     // The checkers start from the profile, so drop their older drafts too.
     for (const name of Object.keys(drafts()))
       if (/^(profile:|tool:[01]$)/.test(name)) delete drafts()[name];
-    save();
-    toast("Profile saved");
+    save().then((ok) => {
+      if (ok) toast("Profile saved");
+    });
   }
   if (e.target.id === "run") {
     if (!state.config.provider) return configure();
@@ -796,16 +897,11 @@ document.addEventListener("submit", (e) => {
     };
     data.history.unshift(session);
     delete drafts()["tool:" + agent];
+    delete drafts()["role:" + agent];
     generate(session);
   }
   if (e.target.id === "reply" && v.answer.trim()) {
-    if (!session.config.provider) {
-      if (!state.config.provider) return configure();
-      session.config = { ...state.config };
-    }
-    session.messages.push({ role: "user", content: v.answer });
-    delete drafts()["reply:" + session.id];
-    generate(session);
+    continueSession(v.answer);
   }
 });
 document.addEventListener("click", async (e) => {
@@ -925,8 +1021,12 @@ document.addEventListener("click", async (e) => {
       dialog.close();
       agent = k === "jobs" ? 4 : 3;
       go("AI tools");
-      if (k === "jobs") $("#run select").value = id;
-      else {
+      if (k === "jobs") {
+        $("#run select").value = id;
+        keepDraft("role:" + agent, id);
+      } else {
+        $("#run select").value = "";
+        delete drafts()["role:" + agent];
         const el = $("#run textarea");
         el.value = x.name + " at " + x.company + "\n" + x.notes;
         keepDraft(draftName(el), el.value);
@@ -936,6 +1036,9 @@ document.addEventListener("click", async (e) => {
     case "config":
       configure();
       break;
+    case "testAgent":
+      testAgent(button);
+      break;
     case "session":
       session = data.history.find((s) => s.id === k);
       page = "AI tools";
@@ -943,9 +1046,7 @@ document.addEventListener("click", async (e) => {
       main.scrollTop = main.scrollHeight;
       break;
     case "retry":
-      if (!state.config.provider) return configure();
-      session.config = { ...state.config };
-      generate(session);
+      continueSession();
       break;
     case "stop":
       api.cancel(session.id);
@@ -956,6 +1057,14 @@ document.addEventListener("click", async (e) => {
       break;
     case "backup":
       backup();
+      break;
+    case "undoRestore":
+      try {
+        const original = await api.beforeRestore();
+        if (dialog.open && button.isConnected) confirmRestore(original);
+      } catch {
+        toast("Unable to open the previous workspace.");
+      }
       break;
     case "export":
       try {

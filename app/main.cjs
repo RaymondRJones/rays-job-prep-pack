@@ -93,6 +93,32 @@ else
 
     ipcMain.handle("load", () => store.load());
     ipcMain.handle("save", (_, data) => store.save(data));
+    // The renderer cannot wait for a promise while closing the window.
+    ipcMain.on("flush", (event, data) => {
+      try {
+        store.save(data);
+        event.returnValue = true;
+      } catch {
+        event.returnValue = false;
+      }
+    });
+    win.webContents.on("will-prevent-unload", (event) => {
+      const action = dialog.showMessageBoxSync(win, {
+        type: "warning",
+        title: "Unsaved changes",
+        message: "Windows couldn't save your latest changes.",
+        detail:
+          "Stay in RayJobPrep to export a backup, or close and lose unsaved changes.",
+        buttons: ["Stay open", "Discard changes and close"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (action === 1) event.preventDefault();
+    });
+    ipcMain.handle("replaceWorkspace", (_, current, replacement) =>
+      store.replaceWorkspace(current, replacement),
+    );
+    ipcMain.handle("beforeRestore", () => store.beforeRestore());
     ipcMain.handle("quarantine", () => store.quarantine());
     ipcMain.handle("restore", (_, bytes) => restore(bytes));
     ipcMain.handle("export", async (_, data, portable = false) => {

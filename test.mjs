@@ -163,7 +163,15 @@ try {
   await click("config");
   await pick("Claude Code", "sonnet");
   await click("agent:2");
+  await fill("input", "Behavioral practice");
   await p.locator("#run select").selectOption({ index: 1 });
+  await click("nav:Overview");
+  await click("agent:2");
+  assert.equal(
+    await p.locator("#run textarea").inputValue(),
+    "Behavioral practice",
+  );
+  assert.match(await p.locator("#run option:checked").innerText(), /Acme/);
   await p.locator("#run .primary").click();
   await p.waitForSelector("article strong");
   assert.match(requests()[0].input, /Acme/);
@@ -258,10 +266,67 @@ try {
   await p.waitForSelector("dialog", { state: "hidden" });
   const restored = (await p.evaluate(() => api.load())).current;
   assert.equal(restored.config.provider, "Gemini");
+  assert.equal(restored.real.history[1].config.provider, "Codex");
+  assert.equal(restored.real.history[1].restored, true);
   assert.match(
     restored.real.history[0].messages[0].content,
     /job search coach/,
   );
+  assert.ok(
+    !fs.readFileSync(path.join(tmp, "before-restore.rjp")).includes("Acme"),
+  );
+  await click("nav:Profile");
+  await fill("target", "Draft before undo");
+  await click("backup");
+  await click("undoRestore");
+  await p.getByText("Replace personal workspace?").waitFor();
+  await submit();
+  await p.waitForSelector(".stats");
+  assert.equal(
+    (await p.evaluate(() => api.beforeRestore())).real.drafts["profile:target"],
+    "Draft before undo",
+  );
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').nth(1).click();
+  await fill("answer", "Keep this draft private");
+  const before = requests().length;
+  await p.locator("#reply .primary").click();
+  await p.getByText("Share conversation with Gemini?").waitFor();
+  await p.keyboard.press("Escape");
+  assert.equal(requests().length, before);
+  assert.equal(
+    await p.locator("[name=answer]").inputValue(),
+    "Keep this draft private",
+  );
+  await click("config");
+  await click("testAgent");
+  await p.getByText(/Connection failed.*Quota reached/).waitFor();
+  await p.locator('[name=provider][value="Claude Code"]').check();
+  await click("testAgent");
+  await p.getByText(/responded successfully/).waitFor();
+  assert.equal(requests().at(-1).input, "Reply with OK.");
+  await pick("Claude Code", "sonnet");
+  await p.locator("#reply .primary").click();
+  await p.getByText("Share conversation with Claude Code?").waitFor();
+  await submit();
+  await p.waitForSelector("article strong");
+  assert.equal(requests().at(-1).name, "claude");
+  assert.match(requests().at(-1).input, /Keep this draft private/);
+  await click("nav:Profile");
+  // Close the native window before the 500 ms draft timer.
+  await p.evaluate(() => {
+    const field = document.querySelector("[name=target]");
+    field.value = "Last keystroke";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const closed = app.waitForEvent("close", { timeout: 10000 });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].close(),
+  );
+  await closed;
+  await launch();
+  await click("nav:Profile");
+  assert.equal(await p.locator("[name=target]").inputValue(), "Last keystroke");
   await app.close();
   await launch();
   assert.equal(await p.locator(".stat strong").first().innerText(), "1");

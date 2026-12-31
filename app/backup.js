@@ -93,13 +93,24 @@ export function validateBackup(v) {
       } else
         check(
           /^(profile:(target|resume|profile)|tool:[0-5])$/.test(name) ||
+            (/^role:[0-5]$/.test(name) && (value === "" || uuid.test(value))) ||
             (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
         );
     }
   }
 }
 function session(s) {
-  fields(s, ["id", "index", "date", "title", "error", "config", "messages"]);
+  fields(s, [
+    "id",
+    "index",
+    "date",
+    "title",
+    "error",
+    "config",
+    "messages",
+    "restored",
+  ]);
+  if (s.restored !== undefined) check(typeof s.restored === "boolean");
   config(s.config, true);
   check(
     Number.isInteger(s.index) &&

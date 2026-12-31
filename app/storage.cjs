@@ -25,6 +25,7 @@ function workspace(dir) {
     throw Error("Encryption unavailable");
   const file = path.join(dir, "workspace.json");
   const previous = path.join(dir, "workspace.previous.json");
+  const checkpoint = path.join(dir, "before-restore.rjp");
   let kept = false;
   function read(name) {
     if (!fs.existsSync(name)) return null;
@@ -45,6 +46,7 @@ function workspace(dir) {
         exists: fs.existsSync(file),
         current: read(file),
         previous: read(previous),
+        canUndoRestore: fs.existsSync(checkpoint),
       };
     },
     quarantine() {
@@ -59,11 +61,29 @@ function workspace(dir) {
       kept = true;
       replace(file, encrypted);
     },
+    replaceWorkspace(current, replacement) {
+      // Include the most recent in-memory drafts, even between autosaves.
+      const bytes = protect(
+        JSON.stringify({ real: current.real, config: current.config }),
+      );
+      if (bytes.length > MAX_BACKUP)
+        throw Error("Workspace exceeds backup limit.");
+      replace(checkpoint, bytes);
+      this.save({ ...current, real: replacement });
+    },
+    beforeRestore() {
+      return restore(fs.readFileSync(checkpoint));
+    },
     exportTo(target, data, portable) {
       if (
-        [file, previous, file + ".tmp", previous + ".tmp"].some(
-          (x) => path.relative(x, target) === "",
-        )
+        [
+          file,
+          previous,
+          checkpoint,
+          checkpoint + ".tmp",
+          file + ".tmp",
+          previous + ".tmp",
+        ].some((x) => path.relative(x, target) === "")
       )
         throw Error("Choose a different backup location.");
       const text = JSON.stringify(data);

@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node build.mjs && node test.mjs",
     "start": "node build.mjs && electron .",
-    "package": "node build.mjs --package"
+    "package": "node build.mjs --package",
+    "package:signed": "node build.mjs --package --sign"
   },
   "keywords": [],
   "author": "",

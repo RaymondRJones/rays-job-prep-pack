@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { packager } from "@electron/packager";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
@@ -46,6 +48,19 @@ const icons = Object.fromEntries(
 );
 fs.writeFileSync(dir + "icons.js", "export default " + JSON.stringify(icons));
 if (process.argv.includes("--package")) {
+  const signing = process.argv.includes("--sign");
+  const { RAY_SIGNTOOL: tool, RAY_CERT_THUMBPRINT: thumbprint } = process.env;
+  if (
+    signing &&
+    (!tool ||
+      !path.isAbsolute(tool) ||
+      !fs.existsSync(tool) ||
+      !/^[a-f0-9]{40}$/i.test(thumbprint || ""))
+  ) {
+    throw Error(
+      "Signed packaging requires RAY_SIGNTOOL (absolute path to Windows SDK signtool.exe) and RAY_CERT_THUMBPRINT (40 hex characters).",
+    );
+  }
   const [out] = await packager({
     dir: ".",
     out: "dist",
@@ -67,13 +82,51 @@ if (process.argv.includes("--package")) {
     [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
     [FuseV1Options.OnlyLoadAppFromAsar]: true,
   });
+  // Sign last. Changing the Electron fuses would invalidate the signature.
+  if (signing) {
+    const exe = path.join(out, "RayJobPrep.exe");
+    execFileSync(
+      tool,
+      [
+        "sign",
+        "/sha1",
+        thumbprint,
+        "/fd",
+        "SHA256",
+        "/tr",
+        "http://timestamp.digicert.com",
+        "/td",
+        "SHA256",
+        exe,
+      ],
+      { stdio: "inherit" },
+    );
+    execFileSync(tool, ["verify", "/pa", "/all", "/tw", exe], {
+      stdio: "inherit",
+    });
+  }
+  const archive = signing
+    ? "dist/RayJobPrep-Windows-x64-signed.zip"
+    : "dist/RayJobPrep-Windows-x64.zip";
   // Git's tar cannot write ZIP files, so use the one that ships with Windows.
   execFileSync(process.env.SystemRoot + "\\System32\\tar.exe", [
     "-a",
     "-cf",
-    "dist/RayJobPrep-Windows-x64.zip",
+    archive,
     "-C",
     out,
     ".",
   ]);
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
+  fs.writeFileSync(
+    archive + ".sha256",
+    hash.digest("hex") + "  " + path.basename(archive) + "\n",
+  );
+  console.log(
+    signing
+      ? "Verified signature and timestamp."
+      : "Unsigned development build.",
+    archive,
+  );
 }
