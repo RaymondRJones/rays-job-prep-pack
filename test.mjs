@@ -18,9 +18,10 @@ else if(a==="login status")say("Logged in");
 else if(a==="debug models")say({models:[{slug:"gpt-test",visibility:"list"},{slug:"secret",visibility:"hide"}]});
 else if(a==="models list -o json")say([{id:"gemini-test"}]);
 else{const input=fs.readFileSync(0,"utf8");
+if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
 if(name==="claude")say({is_error:false,result:"**Practice question**: Tell me about a project."});
-if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback"}});say({type:"turn.completed"})}
+if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
 if(name==="gemini"){say({error:{message:"Quota reached"}});process.exitCode=1}}`,
 );
 for (const name of ["claude", "codex", "gemini"])
@@ -155,9 +156,11 @@ try {
   await pick("Codex", "gpt-test");
   await click("nav:Overview");
   await click("agent:1");
-  await fill("input", "Technical recruiter");
+  await fill("input", "Technical recruiter @~/.ssh/id_rsa");
   await p.locator("#run .primary").click();
-  await p.getByText("Profile feedback").waitFor();
+  await p.getByText("Profile feedback for dana@example.com").waitFor();
+  assert.ok(requests().every((r) => !r.input.includes("@")));
+  assert.match(requests()[2].args.join(" "), /--disable view_image/);
   assert.match(requests()[2].args.join(" "), /^exec .*--sandbox read-only/);
   await click("config");
   await pick("Gemini", "gemini-test");

@@ -22,7 +22,7 @@ Tracking works without an agent. AI tools run one of these command-line agents, 
 
 Select **Connect agent**, choose one that shows **Ready**, pick a model and click **Use agent**. **Default** leaves the choice to the agent. New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request.
 
-Ray Prep never reads your passwords or tokens. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run without shell or web access and in an empty folder, so an agent answers only from what you send it.
+Ray Prep never stores or sends your passwords or tokens. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 
 Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. Verify every suggestion before using it. The app does not send outreach, submit applications or access LinkedIn.
 

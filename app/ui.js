@@ -208,7 +208,7 @@ function overview() {
   );
 }
 function reminder(x) {
-  return `<button class="remind" data-do="edit:${x.k}:${x.id}"><span class="badge">${esc(x.company[0].toUpperCase())}</span><span><b>${esc(x.company)}</b><p>${esc(x.next || (x.k === "jobs" ? x.status : "Follow up") + " · " + x.name)}</p></span><em class="${x.due <= day() ? "soon" : ""}">${x.due === day() ? "Today" : x.due === day(1) ? "Tomorrow" : date(x.due, x.due.slice(0, 4) !== day().slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)}</em></button>`;
+  return `<button class="remind" data-do="edit:${x.k}:${x.id}"><span class="badge">${esc((x.company[0] || "?").toUpperCase())}</span><span><b>${esc(x.company)}</b><p>${esc(x.next || (x.k === "jobs" ? x.status : "Follow up") + " · " + x.name)}</p></span><em class="${x.due <= day() ? "soon" : ""}">${x.due === day() ? "Today" : x.due === day(1) ? "Tomorrow" : date(x.due, x.due.slice(0, 4) !== day().slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)}</em></button>`;
 }
 function chart(...series) {
   const days = Array.from({ length: range }, (_, i) => day(i - range + 1));
@@ -478,6 +478,21 @@ function historyPage() {
     `<section class="card list">${data.history.map((s) => `<button class="remind" data-do="session:${s.id}">${icon(agents[s.index][1])}<span><b>${esc(s.title)}</b><p>${esc(agentName(s.config))} · ${date(s.date)}</p></span><em>${running.has(s.id) ? "Running" : s.error ? "Paused" : "Open"}</em></button>`).join("") || '<div class="empty">Your AI sessions will appear here.</div>'}</section>`
   );
 }
+// Very long or malformed replies can stall the Markdown parser, so show those as text.
+function markdown(text) {
+  try {
+    if (text.length > 20000) throw Error();
+    return DOMPurify.sanitize(marked.parse(text), {
+      ALLOWED_TAGS:
+        "p strong em ol ul li h1 h2 h3 h4 hr br blockquote code pre table thead tr th td tbody".split(
+          " ",
+        ),
+      ALLOWED_ATTR: [],
+    });
+  } catch {
+    return `<pre>${esc(text)}</pre>`;
+  }
+}
 function conversation() {
   const s = session,
     busy = running.has(s.id);
@@ -495,7 +510,7 @@ function conversation() {
       .map((m, i) =>
         m.role === "user"
           ? `<details class="card"><summary>${i ? "Your reply" : "Session context"}</summary><pre>${esc(i ? m.content : JSON.stringify(JSON.parse(m.content), null, 2))}</pre></details>`
-          : `<article class="card">${DOMPurify.sanitize(marked.parse(m.content), { ALLOWED_TAGS: ["p", "strong", "em", "ol", "ul", "li", "h1", "h2", "h3", "h4", "hr", "br", "blockquote", "code", "pre", "table", "thead", "tr", "th", "td", "tbody"], ALLOWED_ATTR: [] })}</article>`,
+          : `<article class="card">${markdown(m.content)}</article>`,
       )
       .join("") +
     (busy

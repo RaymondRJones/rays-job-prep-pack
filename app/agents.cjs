@@ -11,6 +11,10 @@ const parse = (text) => {
   }
 };
 const lines = (text) => text.split("\n").map(parse).filter(Boolean);
+// The CLIs attach local files for "@path" before the model runs, even with tools
+// off, so send a lookalike character and swap it back in the reply.
+const disarm = (text) => text.replaceAll("@", "\uff20");
+const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
 const providers = {
   "Claude Code": {
@@ -38,13 +42,14 @@ const providers = {
     args: (model) => [
       ...["exec", "--json", "--ephemeral", "--skip-git-repo-check"],
       ...["--ignore-user-config", "--ignore-rules", "--sandbox", "read-only"],
-      ...["-c", "web_search=disabled"],
+      ...["-c", "web_search=disabled", "-c", "agents.enabled=false"],
       ...[
         "shell_tool",
         "unified_exec",
         "apps",
         "plugins",
         "multi_agent",
+        "view_image",
       ].flatMap((f) => ["--disable", f]),
       ...(model ? ["--model", model] : []),
       "-",
@@ -73,7 +78,7 @@ const providers = {
     args: (model) => [
       ...["-p", " ", "--output-format", "json", "--approval-mode", "plan"],
       ...["--skip-trust", "--extensions", "none"],
-      ...["--allowed-mcp-server-names", "none"],
+      ...["--allowed-mcp-server-names", "none", "--policy", "no-tools.toml"],
       ...(model ? ["--model", model] : []),
     ],
     answer: ({ out, err }) => {
@@ -209,19 +214,33 @@ async function ask(config, messages, cwd, signal) {
   if (!file)
     throw Error(config.provider + " is not installed. Run: " + p.install);
   fs.mkdirSync(cwd, { recursive: true });
-  const system =
+  const system = disarm(
     messages[0].content +
-    " Answer directly in chat. Do not use tools or read files.";
+      " Answer directly in chat. Do not use tools or read files.",
+  );
   fs.writeFileSync(path.join(cwd, "system.md"), system);
-  const text = transcript(messages);
+  fs.writeFileSync(
+    path.join(cwd, "no-tools.toml"),
+    '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n',
+  );
+  const text = disarm(transcript(messages));
   const result = await run(file, p.args(config.model), {
     input: config.provider === "Claude Code" ? text : system + "\n\n" + text,
     cwd,
     signal,
     timeout: 600000,
+  }).finally(() => {
+    if (config.provider !== "Gemini") return;
+    // Gemini CLI keeps a copy of every chat, filed under the session folder's name.
+    for (const dir of ["tmp", "history"])
+      fs.rmSync(path.join(home, ".gemini", dir, path.basename(cwd)), {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+      });
   });
   const answer = p.answer(result);
-  if (answer.text?.trim()) return answer.text;
+  if (answer.text?.trim()) return rearm(answer.text);
   throw Error(
     answer.error ||
       result.err.match(/^.*error.*$/im)?.[0].trim() ||

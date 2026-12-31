@@ -25,6 +25,12 @@ else
     const file = path.join(dir, "workspace.json"),
       previous = path.join(dir, "workspace.previous.json");
     let kept = false;
+    // Clear folders left behind if the app closed during a session.
+    fs.rmSync(path.join(dir, "agent-sessions"), {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+    });
     const win = new BrowserWindow({
       width: 1340,
       height: 880,
@@ -95,4 +101,7 @@ else
     });
     win.loadFile(path.join(__dirname, "index.html"));
   });
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => {
+  for (const controller of tasks.values()) controller.abort();
+  app.quit();
+});
