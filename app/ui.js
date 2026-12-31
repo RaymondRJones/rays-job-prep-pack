@@ -50,7 +50,29 @@ const agentConfig = (c) =>
     : { provider: "", model: "" };
 const agentName = (c) =>
   c.provider ? c.provider + (c.model ? " · " + c.model : "") : "Connect agent";
-const state = (await api.load()) || { real: empty() };
+const valid = (v) => {
+  try {
+    validate(v);
+    return v;
+  } catch {
+    return null;
+  }
+};
+const loaded = await api.load();
+let notice = "";
+let state = valid(loaded.current);
+if (!state && loaded.exists) {
+  const name = await api.quarantine();
+  state = valid(loaded.previous);
+  notice =
+    "Your data file was damaged, so it was set aside as " +
+    name +
+    ". " +
+    (state
+      ? "Ray Prep opened the copy saved before your last session."
+      : "No earlier copy was found. Restore a backup from Local data.");
+}
+state ||= { real: empty() };
 state.config = agentConfig(state.config);
 let data = state.real,
   page = "Overview",
@@ -65,6 +87,20 @@ const save = () =>
   api
     .save(state)
     .catch(() => toast("Save failed. Export a backup before closing."));
+// Unsaved text is kept with the workspace until its form is submitted.
+const drafts = () => (data.drafts ??= {});
+let draftTimer;
+function keepDraft(name, value) {
+  drafts()[name] = value;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(save, 500);
+}
+const draftName = (el) =>
+  ({
+    profile: "profile:" + el.name,
+    run: "tool:" + agent,
+    reply: "reply:" + session?.id,
+  })[el.form?.id];
 const nav = [
   ["Overview", "layout-dashboard"],
   ["Applications", "briefcase-business"],
@@ -82,6 +118,9 @@ function render() {
  ${btn("backup", "Local data", "database", "subtle")}
  <button data-do="config" class="model">${icon("cpu", 21)}<span>AI agent<b>${esc(agentName(state.config))}</b></span>${icon("chevrons-up-down", 15)}</button>`;
   main.innerHTML =
+    (notice
+      ? `<div class="notice">${esc(notice)}${btn("dismiss", "Dismiss")}</div>`
+      : "") +
     (demo()
       ? '<div class="notice">Sample workspace · Your personal data is separate.' +
         btn("demo", "Exit sample") +
@@ -117,6 +156,22 @@ function cards(n) {
     "</div>"
   );
 }
+const steps = ["Saved", "Applied", "Screening", "Interview", "Offer"];
+// Rejected and withdrawn roles keep the furthest stage they got to.
+const update = (x, v) =>
+  Object.assign(x, v, steps.includes(v.status) ? { reached: v.status } : {});
+const reached = (x, stage) =>
+  steps.indexOf(steps.includes(x.status) ? x.status : x.reached) >=
+  steps.indexOf(stage);
+const closed = ["Rejected", "Withdrawn", "Closed"];
+const upcoming = () =>
+  ["jobs", "people"]
+    .flatMap((k) =>
+      data[k]
+        .filter((x) => x.due && !closed.includes(x.status))
+        .map((x) => ({ ...x, k })),
+    )
+    .sort((a, b) => a.due.localeCompare(b.due));
 function overview() {
   const jobs = data.jobs.filter((j) => j.status !== "Saved"),
     sent = data.people.filter((j) => j.status !== "Draft");
@@ -125,14 +180,12 @@ function overview() {
     ["Outreach", sent, "send"],
     [
       "Interviews",
-      jobs.filter((j) => j.status === "Interview"),
+      jobs.filter((j) => reached(j, "Interview")),
       "calendar-days",
     ],
-    ["Offers", jobs.filter((j) => j.status === "Offer"), "trophy"],
+    ["Offers", jobs.filter((j) => reached(j, "Offer")), "trophy"],
   ];
-  const due = ["jobs", "people"]
-    .flatMap((k) => data[k].filter((x) => x.due).map((x) => ({ ...x, k })))
-    .sort((a, b) => a.due.localeCompare(b.due));
+  const due = upcoming();
   return (
     heading(
       "Overview",
@@ -144,7 +197,7 @@ function overview() {
       }),
       btn("edit:jobs", "Add application", "plus", "primary"),
     ) +
-    `<div class="stats">${stats.map(([label, items, i], j) => `<button data-do="stat:${j}" class="card stat c${j}"><span class="tile">${icon(i)}</span>${label}<strong>${items.length}</strong><p>${j < 2 ? "+" + items.filter((x) => x.date >= day(-6) && x.date <= day()).length + " in the last 7 days" : "Current stage"}</p></button>`).join("")}</div>
+    `<div class="stats">${stats.map(([label, items, i], j) => `<button data-do="stat:${j}" class="card stat c${j}"><span class="tile">${icon(i)}</span>${label}<strong>${items.length}</strong><p>${j < 2 ? "+" + items.filter((x) => x.date >= day(-6) && x.date <= day()).length + " in the last 7 days" : "Reached this stage"}</p></button>`).join("")}</div>
  ${!data.jobs.length && !data.people.length ? `<section class="welcome"><h2>Plan your next move</h2><p>Track a role, set a follow-up, or practice with an AI coach.</p>${btn("edit:jobs", "Track your first role", "briefcase-business")}${btn("demo", "Explore sample data", "arrow-right", "link")}</section>` : ""}
  <div class="split"><section class="card"><div class="row"><h2>Activity</h2><select aria-label="Activity period" id="period">${options(["Last 7 days", "Last 14 days", "Last 30 days"], "Last " + range + " days")}</select></div>
  <div class="legend"><i></i>Applications<i></i>Outreach</div>${chart(jobs, sent)}</section>
@@ -167,6 +220,10 @@ function chart(...series) {
 }
 const key = () => (page === "Applications" ? "jobs" : "people");
 const statuses = (k) => (k === "jobs" ? stages : contacts);
+const reachedFilters = {
+  "Reached interview": "Interview",
+  "Reached offer": "Offer",
+};
 function tracker() {
   const jobs = key() === "jobs";
   return (
@@ -180,14 +237,17 @@ function tracker() {
         "primary",
       ),
     ) +
-    `<div class="row filters"><input id="search" aria-label="Search" placeholder="Search by name, company or notes" value="${esc(query)}"><select id="filter" aria-label="Filter by status">${options(["All statuses", ...statuses(key())], filter)}</select></div><section id="rows" class="card list">${rows()}</section>`
+    `<div class="row filters"><input id="search" aria-label="Search" placeholder="Search by name, company or notes" value="${esc(query)}"><select id="filter" aria-label="Filter by status">${options(["All statuses", ...statuses(key()), ...(jobs ? Object.keys(reachedFilters) : [])], filter)}</select></div><section id="rows" class="card list">${rows()}</section>`
   );
 }
 function rows() {
   const list = data[key()]
     .filter(
       (x) =>
-        (!filter || filter === x.status) &&
+        (!filter ||
+          (reachedFilters[filter]
+            ? reached(x, reachedFilters[filter])
+            : filter === x.status)) &&
         [x.name, x.company, x.notes]
           .join(" ")
           .toLowerCase()
@@ -246,6 +306,7 @@ function edit(k, id) {
         "channel",
         x.channel,
       ) +
+      (jobs ? btn("open", "Open job link", "external-link", "link") : "") +
       area(jobs ? "Job description and notes" : "Notes", "notes", x.notes) +
       '<div class="pair">' +
       field("Next step", "next", x.next) +
@@ -263,8 +324,8 @@ function edit(k, id) {
           "</div>"
         : ""),
     (v) => {
-      if (id) Object.assign(x, v);
-      else data[k].unshift({ ...v, id: uuid() });
+      if (id) update(x, v);
+      else data[k].unshift(update({ id: uuid() }, v));
       commit();
     },
   );
@@ -334,8 +395,8 @@ function profile() {
       "Profile",
       "Save your background once for future coaching sessions.",
     ) +
-    `<form id="profile" class="card stack">${field("Target role", "target", data.target)}
- ${upload()}${area("Resume", "resume", data.resume, "Paste your resume or import a file above.")}${area("LinkedIn profile", "profile", data.profile, "Paste your headline, About section and experience.")}
+    `<form id="profile" class="card stack">${field("Target role", "target", drafts()["profile:target"] ?? data.target)}
+ ${upload()}${area("Resume", "resume", drafts()["profile:resume"] ?? data.resume, "Paste your resume or import a file above.")}${area("LinkedIn profile", "profile", drafts()["profile:profile"] ?? data.profile, "Paste your headline, About section and experience.")}
  <footer><button class="primary">Save profile</button></footer></form>`
   );
 }
@@ -377,10 +438,16 @@ async function readFile(file) {
       fflate.strFromU8(xml),
       "application/xml",
     );
-    return [...doc.getElementsByTagName("w:p")]
-      .map((p) => p.textContent)
-      .join("\n")
-      .trim();
+    // Text boxes are stored twice, so skip the fallback copy.
+    const text = (node) => {
+      if (["mc:Fallback", "w:pPr"].includes(node.nodeName)) return "";
+      if (node.nodeName === "w:t") return node.textContent;
+      if (node.nodeName === "w:tab") return "\t";
+      if (["w:br", "w:cr"].includes(node.nodeName)) return "\n";
+      const inner = [...node.children].map(text).join("");
+      return node.nodeName === "w:p" ? inner + "\n" : inner;
+    };
+    return text(doc.documentElement).trim();
   }
   return file.text();
 }
@@ -400,7 +467,7 @@ function tools() {
     heading(title, desc) +
     `<form id="run" class="card stack"><div class="row"><button type="button" data-do="config">${icon("cpu")}<span id="modelName">${esc(agentName(state.config))}</span></button>${btn("nav:Profile", "Edit profile", "user-round", "link")}</div>
  <label>Application context<select name="role"><option value="">General · ${esc(data.target || "No role selected")}</option>${data.jobs.map((j) => `<option value="${j.id}" ${role === j.id ? "selected" : ""}>${esc(j.name + " · " + j.company)}</option>`).join("")}</select></label>
- ${agent === 0 ? upload() : ""}${area(label, "input", agent === 0 ? data.resume : agent === 1 ? data.profile : "", "Paste text or add details here…")}
+ ${agent === 0 ? upload() : ""}${area(label, "input", drafts()["tool:" + agent] ?? (agent === 0 ? data.resume : agent === 1 ? data.profile : ""), "Paste text or add details here…")}
  <p>Sent to your selected agent's provider when you start: the text above, target role, selected job and notes${agent !== 0 && agent !== 5 ? " and saved resume" : ""}. Sessions are saved locally in History.</p>
  <footer><button class="primary">${icon("sparkles")}${action}</button></footer></form>`
   );
@@ -432,10 +499,10 @@ function conversation() {
       )
       .join("") +
     (busy
-      ? '<div class="card pending">Waiting for ${esc(s.config.provider)}… You can open another tool while it runs.</div>'
+      ? `<div class="card pending">Waiting for ${esc(s.config.provider)}… You can open another tool while it runs.</div>`
       : s.error
         ? `<section class="card stack"><p>${esc(s.error)}</p>${btn("retry", "Retry with selected agent", "refresh-cw")}</section>`
-        : `<form id="reply" class="stack">${area("Your reply", "answer", "", "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary">Send reply</button></footer></form>`)
+        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary">Send reply</button></footer></form>`)
   );
 }
 async function generate(s) {
@@ -481,7 +548,8 @@ function validate(v) {
       !Number.isInteger(s.index) ||
       !agents[s.index] ||
       !s.config ||
-      !Array.isArray(s.messages)
+      !Array.isArray(s.messages) ||
+      !s.messages.every((m) => typeof m?.content === "string")
     )
       throw Error();
     JSON.parse(s.messages[1].content);
@@ -503,6 +571,7 @@ document.addEventListener("change", async (e) => {
       const text = await readFile(el.files[0]);
       if (!text.trim()) throw Error();
       target.value = text;
+      keepDraft(draftName(target), text);
       toast("Text imported. Review it before continuing.");
     } catch (err) {
       console.error(err);
@@ -537,12 +606,17 @@ document.addEventListener("input", (e) => {
     query = e.target.value;
     $("#rows").innerHTML = rows();
   }
+  if (e.target.type !== "file" && draftName(e.target))
+    keepDraft(draftName(e.target), e.target.value);
 });
 document.addEventListener("submit", (e) => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target));
   if (e.target.id === "profile") {
     Object.assign(data, v);
+    // The checkers start from the profile, so drop their older drafts too.
+    for (const name of Object.keys(drafts()))
+      if (/^(profile:|tool:[01]$)/.test(name)) delete drafts()[name];
     save();
     toast("Profile saved");
   }
@@ -560,10 +634,12 @@ document.addEventListener("submit", (e) => {
       messages: prompt(agent, v.input, job, data),
     };
     data.history.unshift(session);
+    delete drafts()["tool:" + agent];
     generate(session);
   }
   if (e.target.id === "reply" && v.answer.trim()) {
     session.messages.push({ role: "user", content: v.answer });
+    delete drafts()["reply:" + session.id];
     generate(session);
   }
 });
@@ -578,7 +654,7 @@ document.addEventListener("click", async (e) => {
       break;
     case "stat":
       go(k === "1" ? "Outreach" : "Applications");
-      filter = { 2: "Interview", 3: "Offer" }[k] || "";
+      filter = { 2: "Reached interview", 3: "Reached offer" }[k] || "";
       render();
       break;
     case "edit":
@@ -592,13 +668,7 @@ document.addEventListener("click", async (e) => {
     case "due":
       modal(
         "Next steps",
-        ["jobs", "people"]
-          .flatMap((k) =>
-            data[k].filter((x) => x.due).map((x) => ({ ...x, k })),
-          )
-          .sort((a, b) => a.due.localeCompare(b.due))
-          .map(reminder)
-          .join("") ||
+        upcoming().map(reminder).join("") ||
           "<p>Add a next step date to any record to see it here.</p>",
       );
       break;
@@ -609,6 +679,7 @@ document.addEventListener("click", async (e) => {
         () => {
           data[k] = data[k].filter((x) => x.id !== id);
           if (k === "history") {
+            delete drafts()["reply:" + id];
             session = null;
             page = "History";
           }
@@ -616,6 +687,14 @@ document.addEventListener("click", async (e) => {
         },
         "Delete",
       );
+      break;
+    case "dismiss":
+      notice = "";
+      render();
+      break;
+    case "open":
+      if (!(await api.open($("dialog [name=channel]").value.trim())))
+        toast("Enter a full link that starts with https://");
       break;
     case "close":
       dialog.close();
@@ -628,14 +707,17 @@ document.addEventListener("click", async (e) => {
       const form = $("dialog form");
       if (!form.reportValidity()) return;
       const x = data[k].find((x) => x.id === id);
-      Object.assign(x, Object.fromEntries(new FormData(form)));
+      update(x, Object.fromEntries(new FormData(form)));
       save();
       dialog.close();
       agent = k === "jobs" ? 4 : 3;
       go("AI tools");
       if (k === "jobs") $("#run select").value = id;
-      else
-        $("#run textarea").value = x.name + " at " + x.company + "\n" + x.notes;
+      else {
+        const el = $("#run textarea");
+        el.value = x.name + " at " + x.company + "\n" + x.notes;
+        keepDraft(draftName(el), el.value);
+      }
       break;
     }
     case "config":

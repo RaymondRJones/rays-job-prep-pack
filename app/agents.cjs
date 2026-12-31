@@ -107,13 +107,18 @@ function find(bin) {
       ? fs.readdirSync(t3).map((v) => path.join(t3, v, "bin"))
       : []),
   ];
-  for (const dir of dirs.filter(Boolean))
+  // Skip relative PATH entries, which could pick up a program from any folder.
+  for (const dir of dirs.filter(path.isAbsolute))
     for (const ext of [".exe", ".cmd"]) {
       const file = path.join(dir, bin + ext);
       if (fs.existsSync(file)) return file;
     }
 }
-function run(file, args, { input = "", cwd, signal, timeout = 20000 } = {}) {
+function run(
+  file,
+  args,
+  { input = "", cwd = path.dirname(file), signal, timeout = 20000 } = {},
+) {
   return new Promise((resolve, reject) => {
     const shim = file.endsWith(".cmd");
     const child = shim
@@ -133,9 +138,13 @@ function run(file, args, { input = "", cwd, signal, timeout = 20000 } = {}) {
     // The CLIs start helper processes, so stop the whole tree.
     const stop = (why) => {
       reason = why;
-      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        windowsHide: true,
-      }).on("error", () => child.kill());
+      spawn(
+        process.env.SystemRoot + "\\System32\\taskkill.exe",
+        ["/pid", String(child.pid), "/T", "/F"],
+        {
+          windowsHide: true,
+        },
+      ).on("error", () => child.kill());
     };
     const abort = () => stop("Stopped");
     const timer = setTimeout(
@@ -191,7 +200,8 @@ function transcript(messages) {
   );
 }
 async function ask(config, messages, cwd, signal) {
-  const p = providers[config.provider];
+  const p =
+    Object.hasOwn(providers, config.provider) && providers[config.provider];
   if (!p) throw Error("Choose Claude Code, Codex or Gemini, then retry.");
   if (config.model && !/^[\w.:/-]+$/.test(config.model))
     throw Error("That model name is not valid.");

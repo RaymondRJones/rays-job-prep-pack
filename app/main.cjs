@@ -1,13 +1,30 @@
-const { app, BrowserWindow, ipcMain, Menu, dialog } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  dialog,
+  shell,
+} = require("electron");
 const fs = require("node:fs"),
   path = require("node:path");
 const { status, ask } = require("./agents.cjs");
 const tasks = new Map();
+const read = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
 app.setName("Ray Prep");
 if (!app.requestSingleInstanceLock()) app.quit();
 else
   app.whenReady().then(() => {
-    const file = path.join(app.getPath("userData"), "workspace.json");
+    const dir = app.getPath("userData");
+    const file = path.join(dir, "workspace.json"),
+      previous = path.join(dir, "workspace.previous.json");
+    let kept = false;
     const win = new BrowserWindow({
       width: 1340,
       height: 880,
@@ -29,10 +46,20 @@ else
     win.webContents.session.setPermissionRequestHandler((_, permission, cb) =>
       cb(permission === "clipboard-sanitized-write"),
     );
-    ipcMain.handle("load", () =>
-      fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null,
-    );
+    ipcMain.handle("load", () => ({
+      exists: fs.existsSync(file),
+      current: read(file),
+      previous: read(previous),
+    }));
+    ipcMain.handle("quarantine", () => {
+      const name = "workspace-damaged-" + Date.now() + ".json";
+      fs.renameSync(file, path.join(dir, name));
+      return name;
+    });
     ipcMain.handle("save", (_, data) => {
+      // Keep the last good file from before this launch as a fallback.
+      if (!kept && fs.existsSync(file)) fs.copyFileSync(file, previous);
+      kept = true;
       fs.writeFileSync(file + ".tmp", JSON.stringify(data));
       fs.renameSync(file + ".tmp", file);
     });
@@ -43,13 +70,20 @@ else
       if (filePath) fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
       return !!filePath;
     });
+    ipcMain.handle("open", (_, link) => {
+      const url = URL.canParse(link) ? new URL(link) : null;
+      if (!["https:", "http:"].includes(url?.protocol)) return false;
+      return shell.openExternal(url.href).then(() => true);
+    });
     ipcMain.handle("cancel", (_, id) => tasks.get(id)?.abort());
     ipcMain.handle("agents", status);
     ipcMain.handle("model", async (_, config, id, messages) => {
+      // The ID names a folder that is deleted afterwards, so it must be a plain UUID.
+      if (!/^[a-f0-9-]{36}$/.test(id)) return { error: "Invalid session." };
       const controller = new AbortController();
       tasks.set(id, controller);
       try {
-        const cwd = path.join(app.getPath("userData"), "agent-sessions", id);
+        const cwd = path.join(dir, "agent-sessions", id);
         return await ask(config, messages, cwd, controller.signal).finally(() =>
           fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
         );

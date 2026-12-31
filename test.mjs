@@ -86,7 +86,7 @@ try {
   );
   const docx = zipSync({
     "word/document.xml": strToU8(
-      '<w:document xmlns:w="urn:example"><w:p><w:t>Engineer</w:t></w:p></w:document>',
+      '<w:document xmlns:w="urn:w" xmlns:mc="urn:mc"><w:p><w:pPr><w:tabs><w:tab/></w:tabs></w:pPr><w:t>Acme</w:t><w:tab/><w:t>2024</w:t><w:br/><w:t>Engineer</w:t></w:p><w:p><mc:AlternateContent><mc:Choice><w:p><w:t>Skills</w:t></w:p></mc:Choice><mc:Fallback><w:p><w:t>Skills</w:t></w:p></mc:Fallback></mc:AlternateContent></w:p></w:document>',
     ),
   });
   await p.locator("#file").setInputFiles({
@@ -96,8 +96,13 @@ try {
     buffer: Buffer.from(docx),
   });
   await p.waitForFunction(
-    () => document.querySelector("[name=resume]").value === "Engineer",
+    () =>
+      document.querySelector("[name=resume]").value ===
+      "Acme\t2024\nEngineer\nSkills",
   );
+  await click("nav:Overview");
+  await click("nav:Profile");
+  assert.match(await p.locator("[name=resume]").inputValue(), /Engineer/);
   await p.locator("#profile .primary").click();
   await click("nav:Overview");
   await click("demo");
@@ -132,6 +137,12 @@ try {
   await click("copy");
   await p.getByText("Copied response").waitFor();
   await fill("answer", "I built a tool.");
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').click();
+  assert.equal(
+    await p.locator("[name=answer]").inputValue(),
+    "I built a tool.",
+  );
   await p.locator("#reply .primary").click();
   await p.waitForSelector("article:nth-of-type(2)");
   assert.match(
@@ -166,6 +177,29 @@ try {
   await submit();
   await click("nav:Overview");
   assert.equal(await p.locator(".stat strong").nth(2).innerText(), "1");
+  // Rejection keeps the interview count, drops the reminder.
+  await click("stat:2");
+  await p.locator("button.record").click();
+  await p.locator("[name=status]").selectOption("Rejected");
+  await fill("channel", "file:///C:/Windows/System32/calc.exe");
+  await click("open");
+  await p.getByText("Enter a full link").waitFor();
+  await submit();
+  await click("nav:Overview");
+  assert.equal(await p.locator(".stat strong").nth(2).innerText(), "1");
+  assert.equal(await p.locator(".remind").count(), 1);
+  // A session ID must never become a path outside its own folder.
+  assert.deepEqual(
+    await p.evaluate(() => api.model({ provider: "Codex" }, "../..", [])),
+    { error: "Invalid session." },
+  );
+  await app.close();
+  const file = path.join(tmp, "workspace.json");
+  fs.writeFileSync(file, '{"real":{');
+  await launch();
+  await p.getByText("Your data file was damaged").waitFor();
+  assert.equal(await p.locator(".stat strong").first().innerText(), "1");
+  assert.ok(fs.readdirSync(tmp).some((f) => /^workspace-damaged/.test(f)));
   assert.deepEqual(errors, []);
   console.log("Smoke tests passed");
 } finally {

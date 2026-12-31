@@ -14,7 +14,7 @@
   "devDependencies": {
     "@electron/packager": "^20.3.1",
     "@fontsource-variable/inter": "^6.0.2",
-    "dompurify": "^3.5.2",
+    "dompurify": "^3.5.3",
     "electron": "^45.8.3",
     "fflate": "^0.8.4",
     "lucide-static": "^1.97.0",
@@ -22,5 +22,8 @@
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3"
+  },
+  "overrides": {
+    "glob": "^15.0.20"
   }
 }

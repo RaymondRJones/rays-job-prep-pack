@@ -1,3 +1,5 @@
+const scale =
+  "Scale: 1-3 hurts the candidate, 4-6 understandable but generic, 7-8 clear, specific and defensible with one gap left, 9-10 a recruiter for the target role gets it in one read. Never raise a score for something unconfirmed.";
 export const agents = [
   [
     "Resume checker",
@@ -5,7 +7,9 @@ export const agents = [
     "Strengthen bullets and check role fit.",
     "Resume text",
     "Review resume",
-    "Review the resume against the target. Prioritize three improvements. Quote weak bullets and rewrite each using only existing facts. Identify missing evidence, ATS readability issues and questions to verify.",
+    "Review the resume against the target. Start with an overall score out of 10 and one sentence of reasoning. Then a scorecard table with every bullet: quote, score, what is missing, rewrite. " +
+      scale +
+      " Leave bullets scoring 8 or higher unchanged. Rewrites use only existing facts, stay under 30 words and put any missing fact in [brackets] as a question. Numbers check: count bullets with a number and write LOW ON NUMBERS if fewer than half have one or the most recent role has fewer than two. Finish with the three most important improvements, ATS readability issues and questions to verify.",
   ],
   [
     "LinkedIn checker",
@@ -13,7 +17,9 @@ export const agents = [
     "Polish your headline and profile.",
     "LinkedIn profile text",
     "Review profile",
-    "Audit headline, About, experience and search terms. Compare against the resume if present, flag discrepancies and suggest a truthful headline and About rewrite.",
+    "Audit the profile. Start with a scorecard table for headline, About, experience and search terms: score, reason, and necessity of the fix from 1 (cosmetic) to 10 (a strong profile is impossible without it). " +
+      scale +
+      " If a resume is present, add a consistency table of every mismatch in titles, dates, employers and claims, marked P0 (contradiction a recruiter would catch), P1 or P2. Suggest a truthful headline and About rewrite that claim nothing the resume or profile does not support.",
   ],
   [
     "Mock interview",

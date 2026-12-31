@@ -8,7 +8,7 @@ A Windows desktop workspace for job applications, recruiter outreach and intervi
 2. Open **Ray Prep.exe** in that folder. Keep the supporting files alongside it. This build is unsigned, so Windows may show a publisher warning.
 3. Choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
 
-Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count current stages. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done.
+Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it.
 
 ## Connect an AI agent
 
@@ -28,7 +28,7 @@ Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepar
 
 ## Data and privacy
 
-The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory under `%APPDATA%`. Closing the app retains this data. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
+The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory under `%APPDATA%`. Closing the app retains this data. A copy from before the last session is kept beside it and used if the main file is damaged. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
 
 Records stay on this computer until you start an AI session. Each session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
 
