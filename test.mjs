@@ -1,0 +1,173 @@
+import { _electron } from "playwright-core";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { zipSync, strToU8 } from "fflate";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ray-prep-"));
+// Fake CLIs that record what the app sends and answer in each tool's real format.
+const log = path.join(tmp, "requests.jsonl");
+const bin = path.join(tmp, "bin");
+fs.mkdirSync(bin);
+fs.writeFileSync(
+  path.join(bin, "fake.cjs"),
+  `const fs=require("fs");const [name,...args]=process.argv.slice(2);const a=args.join(" ");
+const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
+if(a==="auth status")say({loggedIn:true});
+else if(a==="login status")say("Logged in");
+else if(a==="debug models")say({models:[{slug:"gpt-test",visibility:"list"},{slug:"secret",visibility:"hide"}]});
+else if(a==="models list -o json")say([{id:"gemini-test"}]);
+else{const input=fs.readFileSync(0,"utf8");
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
+if(name==="claude")say({is_error:false,result:"**Practice question**: Tell me about a project."});
+if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback"}});say({type:"turn.completed"})}
+if(name==="gemini"){say({error:{message:"Quota reached"}});process.exitCode=1}}`,
+);
+for (const name of ["claude", "codex", "gemini"])
+  fs.writeFileSync(
+    path.join(bin, name + ".cmd"),
+    `@"${process.execPath}" "${path.join(bin, "fake.cjs")}" ${name} %*\r\n`,
+  );
+const requests = () =>
+  fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse);
+let app, p;
+const errors = [];
+const launch = async () => {
+  const executablePath = process.argv[2];
+  app = await _electron.launch({
+    executablePath,
+    args: [...(executablePath ? [] : ["."]), "--user-data-dir=" + tmp],
+    env: {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      GEMINI_API_KEY: "test",
+    },
+  });
+  p = await app.firstWindow();
+  p.setDefaultTimeout(4000);
+  p.on("pageerror", (e) => {
+    errors.push(e.message);
+    console.log(e);
+  });
+  p.on("console", (m) => {
+    if (m.type() === "error") console.log(m.text());
+  });
+  await p.waitForSelector(".stats");
+};
+const click = (s) =>
+  p
+    .locator('[data-do="' + s + '"]')
+    .first()
+    .click();
+const fill = (name, val) => p.locator('[name="' + name + '"]').fill(val);
+const submit = () => p.locator("dialog button.primary").click();
+const pick = async (provider, model) => {
+  await p.locator(`[name=provider][value="${provider}"]`).check();
+  await p.locator("[name=model]").selectOption(model);
+  await submit();
+};
+try {
+  await launch();
+  await p.screenshot({ path: path.join(tmp, "empty.png") });
+  console.log(tmp);
+  const pdf = await app.evaluate(async ({ BrowserWindow }) =>
+    Array.from(
+      await BrowserWindow.getAllWindows()[0].webContents.printToPDF({}),
+    ),
+  );
+  await click("nav:Profile");
+  await p.locator("#file").setInputFiles({
+    name: "test.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(pdf),
+  });
+  await p.waitForFunction(
+    () => document.querySelector("[name=resume]").value.length > 10,
+  );
+  const docx = zipSync({
+    "word/document.xml": strToU8(
+      '<w:document xmlns:w="urn:example"><w:p><w:t>Engineer</w:t></w:p></w:document>',
+    ),
+  });
+  await p.locator("#file").setInputFiles({
+    name: "test.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from(docx),
+  });
+  await p.waitForFunction(
+    () => document.querySelector("[name=resume]").value === "Engineer",
+  );
+  await p.locator("#profile .primary").click();
+  await click("nav:Overview");
+  await click("demo");
+  await p.screenshot({ path: path.join(tmp, "sample.png") });
+  assert.equal(await p.locator(".stat strong").first().innerText(), "24");
+  await click("demo");
+  for (const [k, name] of [
+    ["jobs", "Developer"],
+    ["people", "Recruiter"],
+  ]) {
+    if (k === "people") await click("nav:Outreach");
+    await click("edit:" + k);
+    await fill("name", name);
+    await fill("company", "Acme");
+    await fill("due", "2027-01-01");
+    await submit();
+  }
+  await click("nav:Overview");
+  assert.equal(await p.locator(".remind").count(), 2);
+  await click("config");
+  await pick("Claude Code", "sonnet");
+  await click("agent:2");
+  await p.locator("#run select").selectOption({ index: 1 });
+  await p.locator("#run .primary").click();
+  await p.waitForSelector("article strong");
+  assert.match(requests()[0].input, /Acme/);
+  assert.equal(requests()[0].name, "claude");
+  assert.match(
+    requests()[0].args.join(" "),
+    /--tools {2}--safe-mode.*--model sonnet/,
+  );
+  await click("copy");
+  await p.getByText("Copied response").waitFor();
+  await fill("answer", "I built a tool.");
+  await p.locator("#reply .primary").click();
+  await p.waitForSelector("article:nth-of-type(2)");
+  assert.match(
+    requests()[1].input,
+    /Coach: \*\*Practice question[^]*User: I built/,
+  );
+  await click("config");
+  await p.locator('[name=provider][value="Codex"]').check();
+  assert.equal(await p.locator("[name=model] option").count(), 2);
+  await pick("Codex", "gpt-test");
+  await click("nav:Overview");
+  await click("agent:1");
+  await fill("input", "Technical recruiter");
+  await p.locator("#run .primary").click();
+  await p.getByText("Profile feedback").waitFor();
+  assert.match(requests()[2].args.join(" "), /^exec .*--sandbox read-only/);
+  await click("config");
+  await pick("Gemini", "gemini-test");
+  await click("nav:Overview");
+  await click("agent:3");
+  await fill("input", "Priya at Acme");
+  await p.locator("#run .primary").click();
+  await p.getByText("Quota reached").waitFor();
+  await app.close();
+  await launch();
+  assert.equal(await p.locator(".stat strong").first().innerText(), "1");
+  await click("nav:History");
+  assert.equal(await p.locator(".remind").count(), 3);
+  await click("nav:Applications");
+  await p.locator("button.record").click();
+  await p.locator("[name=status]").selectOption("Interview");
+  await submit();
+  await click("nav:Overview");
+  assert.equal(await p.locator(".stat strong").nth(2).innerText(), "1");
+  assert.deepEqual(errors, []);
+  console.log("Smoke tests passed");
+} finally {
+  await app?.close();
+}

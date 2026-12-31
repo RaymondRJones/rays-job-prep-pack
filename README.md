@@ -1,5 +1,37 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Ray Prep
 
-# rays-job-prep-pack
+A Windows desktop workspace for job applications, recruiter outreach and interview practice. Inspired by [Ray's Job Prep Package](https://github.com/RaymondRJones/rays-job-prep-package).
 
-Created in [T3 Code](https://t3.codes).
+## Start on Windows x64
+
+1. Extract the entire `Ray-Prep-Windows-x64.zip` archive to a folder.
+2. Open **Ray Prep.exe** in that folder. Keep the supporting files alongside it. This build is unsigned, so Windows may show a publisher warning.
+3. Choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
+
+Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count current stages. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done.
+
+## Connect an AI agent
+
+Tracking works without an agent. AI tools run one of these command-line agents, installed on your computer and signed in with your own account:
+
+| Agent | Install | Sign in |
+| --- | --- | --- |
+| Claude Code | `irm https://claude.ai/install.ps1 \| iex` | `claude auth login` |
+| Codex | `npm install -g @openai/codex` | `codex login` |
+| Gemini | `npm install -g @google/gemini-cli` | Set `GEMINI_API_KEY`, or run `gemini` |
+
+Select **Connect agent**, choose one that shows **Ready**, pick a model and click **Use agent**. **Default** leaves the choice to the agent. New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request.
+
+Ray Prep never reads your passwords or tokens. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run without shell or web access and in an empty folder, so an agent answers only from what you send it.
+
+Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. Verify every suggestion before using it. The app does not send outreach, submit applications or access LinkedIn.
+
+## Data and privacy
+
+The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory under `%APPDATA%`. Closing the app retains this data. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
+
+Records stay on this computer until you start an AI session. Each session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
+
+## Build from source
+
+Use Windows x64 with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the portable folder and ZIP in `dist`. The ZIP is a local build artifact and is excluded from Git.
