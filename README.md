@@ -1,14 +1,14 @@
-# Ray Prep
+# RayJobPrep
 
 A Windows desktop workspace for job applications, recruiter outreach and interview practice. Inspired by [Ray's Job Prep Package](https://github.com/RaymondRJones/rays-job-prep-package).
 
 ## Start on Windows x64
 
-1. Extract the entire `Ray-Prep-Windows-x64.zip` archive to a folder.
-2. Open **Ray Prep.exe** in that folder. Keep the supporting files alongside it. This build is unsigned, so Windows may show a publisher warning.
+1. Extract the entire `RayJobPrep-Windows-x64.zip` archive to a folder.
+2. Open **RayJobPrep.exe** in that folder. Keep the supporting files alongside it. This build is unsigned, so Windows may show a publisher warning.
 3. Choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
 
-Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it.
+Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it, including in an application or outreach record you close early. Records with a web link show a button that opens it in your browser.
 
 ## Connect an AI agent
 
@@ -22,13 +22,13 @@ Tracking works without an agent. AI tools run one of these command-line agents, 
 
 Select **Connect agent**, choose one that shows **Ready**, pick a model and click **Use agent**. **Default** leaves the choice to the agent. New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request.
 
-Ray Prep never stores or sends your passwords or tokens. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
+RayJobPrep never stores or sends your passwords or tokens. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 
 Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. Verify every suggestion before using it. The app does not send outreach, submit applications or access LinkedIn.
 
 ## Data and privacy
 
-The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory under `%APPDATA%`. Closing the app retains this data. A copy from before the last session is kept beside it and used if the main file is damaged. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
+The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory, `%APPDATA%\Ray Prep`. The folder keeps the app's earlier name so existing data still loads. Closing the app retains this data. A copy from before the last session is kept beside it and used if the main file is damaged. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
 
 Records stay on this computer until you start an AI session. Each session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
 

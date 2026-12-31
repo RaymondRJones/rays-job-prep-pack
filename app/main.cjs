@@ -4,6 +4,7 @@ const {
   ipcMain,
   Menu,
   dialog,
+  nativeTheme,
   shell,
 } = require("electron");
 const fs = require("node:fs"),
@@ -17,7 +18,10 @@ const read = (file) => {
     return null;
   }
 };
-app.setName("Ray Prep");
+app.setName("RayJobPrep");
+// Data stays in the folder the app used before it was renamed.
+if (!app.commandLine.hasSwitch("user-data-dir"))
+  app.setPath("userData", path.join(app.getPath("appData"), "Ray Prep"));
 if (!app.requestSingleInstanceLock()) app.quit();
 else
   app.whenReady().then(() => {
@@ -25,6 +29,7 @@ else
     const file = path.join(dir, "workspace.json"),
       previous = path.join(dir, "workspace.previous.json");
     let kept = false;
+    nativeTheme.themeSource = "dark";
     // Clear folders left behind if the app closed during a session.
     fs.rmSync(path.join(dir, "agent-sessions"), {
       recursive: true,
@@ -36,7 +41,7 @@ else
       height: 880,
       minWidth: 990,
       minHeight: 680,
-      backgroundColor: "#f8f9fc",
+      backgroundColor: "#07080a",
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         sandbox: true,
@@ -71,7 +76,7 @@ else
     });
     ipcMain.handle("export", async (_, data) => {
       const { filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: "ray-prep-backup.json",
+        defaultPath: "rayjobprep-backup.json",
       });
       if (filePath) fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
       return !!filePath;

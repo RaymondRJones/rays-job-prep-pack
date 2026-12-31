@@ -37,12 +37,17 @@ const select = (label, name, list, v) =>
 const date = (d, opts = { month: "short", day: "numeric" }) =>
   d ? new Date(d + "T12:00").toLocaleDateString("en-US", opts) : "—";
 const uuid = () => crypto.randomUUID();
-let timer;
-function toast(msg) {
+const output = $("output");
+let timer, undo;
+function toast(msg, onUndo) {
   clearTimeout(timer);
-  $("output").textContent = msg;
-  timer = setTimeout(() => ($("output").textContent = ""), 4200);
+  undo = onUndo;
+  output.innerHTML = esc(msg) + (undo ? btn("undo", "Undo") : "");
+  // An open dialog covers the page, so the message has to sit inside it.
+  (dialog.open ? dialog : document.body).append(output);
+  timer = setTimeout(() => (output.innerHTML = ""), undo ? 8000 : 4200);
 }
+dialog.onclose = () => document.body.append(output);
 const providers = ["Claude Code", "Codex", "Gemini"];
 const agentConfig = (c) =>
   providers.includes(c?.provider)
@@ -69,7 +74,7 @@ if (!state && loaded.exists) {
     name +
     ". " +
     (state
-      ? "Ray Prep opened the copy saved before your last session."
+      ? "RayJobPrep opened the copy saved before your last session."
       : "No earlier copy was found. Restore a backup from Local data.");
 }
 state ||= { real: empty() };
@@ -100,7 +105,12 @@ const draftName = (el) =>
     profile: "profile:" + el.name,
     run: "tool:" + agent,
     reply: "reply:" + session?.id,
+    record: el.form?.dataset.draft + el.name,
   })[el.form?.id];
+const dropDrafts = (prefix) => {
+  for (const name of Object.keys(drafts()))
+    if (name.startsWith(prefix)) delete drafts()[name];
+};
 const nav = [
   ["Overview", "layout-dashboard"],
   ["Applications", "briefcase-business"],
@@ -109,12 +119,16 @@ const nav = [
   ["History", "rotate-ccw-clock"],
   ["Profile", "user-round"],
 ];
-const heading = (title, sub, action = "") =>
-  `<header><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${action}</header>`;
+const heading = (title, sub, action = "", eyebrow = "") =>
+  `<header><div>${eyebrow ? `<small>${esc(eyebrow)}</small>` : ""}<h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${action}</header>`;
 function render() {
+  // Rebuilding the sidebar drops keyboard focus, so put it back afterwards.
+  const focused = $("aside").contains(document.activeElement)
+    ? document.activeElement.dataset.do
+    : "";
   $("aside").innerHTML =
-    `<div class="brand"><img src="icon.ico">Ray Prep</div><small>Workspace</small>${nav.map(([name, i], j) => (j === 3 ? "<small>Preparation</small>" : "") + btn("nav:" + name, name, i, page === name ? "active" : "")).join("")}
- <div class="spacer"></div>${btn("demo", demo() ? "Exit sample workspace" : "Try sample data", demo() ? "log-out" : "panels-top-left", "subtle")}
+    `<div class="brand"><img src="icon.svg" alt="">RayJobPrep</div><small>Workspace</small>${nav.map(([name, i], j) => (j === 3 ? "<small>Preparation</small>" : "") + btn("nav:" + name, name, i, page === name ? "active" : "")).join("")}
+ <div class="spacer"></div>${btn("demo", demo() ? "Exit sample data" : "Try sample data", demo() ? "log-out" : "panels-top-left", "subtle")}
  ${btn("backup", "Local data", "database", "subtle")}
  <button data-do="config" class="model">${icon("cpu", 21)}<span>AI agent<b>${esc(agentName(state.config))}</b></span>${icon("chevrons-up-down", 15)}</button>`;
   main.innerHTML =
@@ -134,6 +148,8 @@ function render() {
       History: historyPage,
       Profile: profile,
     }[page]();
+  $("aside .active")?.setAttribute("aria-current", "page");
+  if (focused) $(`aside [data-do="${focused}"]`)?.focus();
 }
 function go(next) {
   page = next;
@@ -145,12 +161,12 @@ function go(next) {
 }
 function cards(n) {
   return (
-    '<div class="agents">' +
+    `<div class="agents n${n}">` +
     agents
       .slice(0, n)
       .map(
         ([name, i, desc], j) =>
-          `<button class="card tool c${j}" data-do="agent:${j}"><span class="tile">${icon(i, 21)}</span>${icon("arrow-up-right", 16)}<b>${name}</b><p>${desc}</p></button>`,
+          `<button class="card tool c${j}" data-do="agent:${j}"><span class="tile">${icon(i, 21)}</span>${icon("arrow-right", 16)}<b>${name}</b><p>${desc}</p></button>`,
       )
       .join("") +
     "</div>"
@@ -176,39 +192,74 @@ function overview() {
   const jobs = data.jobs.filter((j) => j.status !== "Saved"),
     sent = data.people.filter((j) => j.status !== "Draft");
   const stats = [
-    ["Applications", jobs, "briefcase-business"],
-    ["Outreach", sent, "send"],
-    [
-      "Interviews",
-      jobs.filter((j) => reached(j, "Interview")),
-      "calendar-days",
-    ],
-    ["Offers", jobs.filter((j) => reached(j, "Offer")), "trophy"],
+    ["applications", jobs],
+    ["outreach", sent],
+    ["interviews", jobs.filter((j) => reached(j, "Interview"))],
+    ["offers", jobs.filter((j) => reached(j, "Offer"))],
   ];
-  const due = upcoming();
+  const due = upcoming(),
+    now = due.filter((x) => x.due <= day()).length;
   return (
     heading(
       "Overview",
-      date(day(), {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      }),
+      now
+        ? now +
+            (now === 1 ? " next step needs" : " next steps need") +
+            " you today."
+        : due.length
+          ? "Nothing due today. Your next step is " + date(due[0].due) + "."
+          : "Track every role and always know your next step.",
       btn("edit:jobs", "Add application", "plus", "primary"),
+      date(day(), { weekday: "long", month: "long", day: "numeric" }),
     ) +
-    `<div class="stats">${stats.map(([label, items, i], j) => `<button data-do="stat:${j}" class="card stat c${j}"><span class="tile">${icon(i)}</span>${label}<strong>${items.length}</strong><p>${j < 2 ? "+" + items.filter((x) => x.date >= day(-6) && x.date <= day()).length + " in the last 7 days" : "Reached this stage"}</p></button>`).join("")}</div>
- ${!data.jobs.length && !data.people.length ? `<section class="welcome"><h2>Plan your next move</h2><p>Track a role, set a follow-up, or practice with an AI coach.</p>${btn("edit:jobs", "Track your first role", "briefcase-business")}${btn("demo", "Explore sample data", "arrow-right", "link")}</section>` : ""}
+    `<div class="stats">${stats.map(([label, items], j) => `<button data-do="stat:${j}" class="stat"><strong>${items.length}</strong>${items.length === 1 ? label.replace(/s$/, "") : label}<p>${j < 2 ? items.filter((x) => x.date >= day(-6) && x.date <= day()).length + " in the last 7 days" : jobs.length ? Math.round((100 * items.length) / jobs.length) + "% of applications" : "None yet"}</p></button>`).join("")}</div>
+ ${!data.jobs.length && !data.people.length ? welcome() : ""}
  <div class="split"><section class="card"><div class="row"><h2>Activity</h2><select aria-label="Activity period" id="period">${options(["Last 7 days", "Last 14 days", "Last 30 days"], "Last " + range + " days")}</select></div>
  <div class="legend"><i></i>Applications<i></i>Outreach</div>${chart(jobs, sent)}</section>
- <section class="card"><div class="row"><h2>Up next</h2>${btn("due", "View all", "chevron-right", "link")}</div>
+ <section class="card"><div class="row"><h2>Up next</h2>${due.length > 4 ? btn("due", "View all " + due.length, "", "link") : ""}</div>
  ${due.length ? due.slice(0, 4).map(reminder).join("") : `<div class="empty">${icon("calendar-check", 28)}<b>No upcoming tasks</b><p>Add a next step date to an application or outreach record.</p></div>`}</section></div>
  <div class="row section"><h2>AI tools</h2>${btn("nav:AI tools", "All tools", "arrow-right", "link")}</div>` +
     cards(4)
   );
 }
+const badge = (status) =>
+  `<em class="s-${esc(status).toLowerCase()}">${esc(status)}</em>`;
+// Job links often lack a scheme. Contact details may not be links at all.
+const link = (k, v) => {
+  const text = String(v ?? "").trim();
+  if (/^https?:\/\//i.test(text)) return text;
+  return k === "jobs" && /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(text)
+    ? "https://" + text
+    : "";
+};
+const blank = (i, title, text, action = "") =>
+  `<div class="empty">${icon(i, 28)}<b>${title}</b><p>${text}</p>${action}</div>`;
+function welcome() {
+  const path = [
+    [
+      "nav:Profile",
+      "Add your resume",
+      "The AI tools use it to tailor their advice.",
+      data.resume,
+    ],
+    [
+      "config",
+      "Connect an AI agent",
+      "Use the Claude Code, Codex or Gemini you already have.",
+      state.config.provider,
+    ],
+    [
+      "edit:jobs",
+      "Track your first role",
+      "Add its job description to practice for it.",
+      false,
+    ],
+  ];
+  const next = path.findIndex((step) => !step[3]);
+  return `<section class="card welcome"><div><small>Get started</small><h2>Three steps to a focused job search.</h2><p>Your data stays on this computer. Prefer to look around first?</p>${btn("demo", "Explore sample data")}</div><div class="path">${path.map(([action, title, text, done], i) => `<button data-do="${action}" class="${done ? "done" : i === next ? "next" : ""}"><i>${done ? icon("check", 12) : ""}</i><span><b>${title}</b><p>${text}</p></span>${done ? "<em>Done</em>" : icon("arrow-right", 16)}</button>`).join("")}</div></section>`;
+}
 function reminder(x) {
-  return `<button class="remind" data-do="edit:${x.k}:${x.id}"><span class="badge">${esc((x.company[0] || "?").toUpperCase())}</span><span><b>${esc(x.company)}</b><p>${esc(x.next || (x.k === "jobs" ? x.status : "Follow up") + " · " + x.name)}</p></span><em class="${x.due <= day() ? "soon" : ""}">${x.due === day() ? "Today" : x.due === day(1) ? "Tomorrow" : date(x.due, x.due.slice(0, 4) !== day().slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)}</em></button>`;
+  return `<div class="line"><button class="remind" data-do="edit:${x.k}:${x.id}"><span class="badge">${esc((x.company[0] || "?").toUpperCase())}</span><span><b>${esc(x.company)}</b><p>${esc(x.next || (x.k === "jobs" ? x.status : "Follow up") + " · " + x.name)}</p></span><em class="${x.due < day() ? "late" : x.due === day() ? "soon" : ""}">${x.due < day() ? "Overdue" : x.due === day() ? "Today" : x.due === day(1) ? "Tomorrow" : date(x.due, x.due.slice(0, 4) !== day().slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)}</em></button><button class="open" data-do="done:${x.k}:${x.id}" aria-label="Mark done: ${esc(x.next || x.company)}" title="Mark done">${icon("check", 16)}</button></div>`;
 }
 function chart(...series) {
   const days = Array.from({ length: range }, (_, i) => day(i - range + 1));
@@ -229,7 +280,9 @@ function tracker() {
   return (
     heading(
       page,
-      data[key()].length + " records",
+      data[key()].length +
+        (jobs ? " application" : " contact") +
+        (data[key()].length === 1 ? "" : "s"),
       btn(
         "edit:" + key(),
         jobs ? "Add application" : "Add outreach",
@@ -237,10 +290,48 @@ function tracker() {
         "primary",
       ),
     ) +
-    `<div class="row filters"><input id="search" aria-label="Search" placeholder="Search by name, company or notes" value="${esc(query)}"><select id="filter" aria-label="Filter by status">${options(["All statuses", ...statuses(key()), ...(jobs ? Object.keys(reachedFilters) : [])], filter)}</select></div><section id="rows" class="card list">${rows()}</section>`
+    `<div class="row filters"><div class="tabs">${tabs()}</div><label class="search">${icon("search", 16)}<input id="search" aria-label="Search" placeholder="Search name, company or notes" value="${esc(query)}"></label></div><section id="rows" class="card list">${rows()}</section>`
   );
 }
+function tabs() {
+  const list = data[key()];
+  const count = (status) => list.filter((x) => x.status === status).length;
+  return [
+    ["", "All", list.length],
+    ...statuses(key()).map((status) => [status, status, count(status)]),
+    ...(reachedFilters[filter]
+      ? [
+          [
+            filter,
+            filter,
+            list.filter((x) => reached(x, reachedFilters[filter])).length,
+          ],
+        ]
+      : []),
+  ]
+    .filter(([value, , n]) => n || value === filter)
+    .map(
+      ([value, label, n]) =>
+        `<button type="button" data-do="filter:${value}" aria-pressed="${value === filter}">${label}<span>${n}</span></button>`,
+    )
+    .join("");
+}
 function rows() {
+  const k = key();
+  if (!data[k].length)
+    return k === "jobs"
+      ? blank(
+          "briefcase-business",
+          "No applications yet",
+          "Save a role you like or log one you have applied to.",
+          btn("edit:jobs", "Add application", "plus"),
+        )
+      : blank(
+          "send",
+          "No outreach yet",
+          "Log a recruiter or referral message and set a follow-up date.",
+          btn("edit:people", "Add outreach", "plus"),
+        );
   const list = data[key()]
     .filter(
       (x) =>
@@ -255,17 +346,17 @@ function rows() {
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   return list.length
-    ? `<div class="record labels"><span>${key() === "jobs" ? "Role" : "Contact"}</span><span>Company</span><span>Status</span><span>Date</span><span>Next step</span></div>` +
+    ? `<div class="record labels"><span>${k === "jobs" ? "Role" : "Contact"}</span><span>Company</span><span>Status</span><span>Date</span><span>Next step</span></div>` +
         list
           .map(
             (x) =>
-              `<button class="record" data-do="edit:${key()}:${x.id}"><b>${esc(x.name)}</b><span>${esc(x.company)}</span><em>${esc(x.status)}</em><span>${date(x.date)}</span><span>${date(x.due)}</span>${icon("chevron-right")}</button>`,
+              `<div class="line"><button class="record" data-do="edit:${k}:${x.id}"><b>${esc(x.name)}</b><span>${esc(x.company)}</span>${badge(x.status)}<span>${date(x.date)}</span><span>${esc([x.due && date(x.due), x.next].filter(Boolean).join(" · ") || "—")}</span></button>${link(k, x.channel) ? `<button class="open" data-do="open:${k}:${x.id}" aria-label="Open link for ${esc(x.name + " at " + x.company)}" title="${esc(link(k, x.channel))}">${icon("external-link", 16)}</button>` : ""}</div>`,
           )
           .join("")
-    : '<div class="empty">No matching records</div>';
+    : blank("search", "No matches", "Try another search or status.");
 }
 function modal(title, html, submit, action = "Save") {
-  dialog.innerHTML = `<form><div class="row"><h2>${esc(title)}</h2>${btn("close", "Close", "x", "link")}</div>${html}<div class="error"></div>${submit ? `<footer>${btn("close", "Cancel")}<button class="primary">${action}</button></footer>` : ""}</form>`;
+  dialog.innerHTML = `<form><div class="row"><h2>${esc(title)}</h2>${btn("close", "Close", "x", "link")}</div><div class="body">${html}</div>${submit ? `<footer>${btn("close", "Cancel")}<button class="primary">${action}</button></footer>` : ""}</form>`;
   dialog.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
     if (submit) await submit(Object.fromEntries(new FormData(e.target)));
@@ -273,17 +364,24 @@ function modal(title, html, submit, action = "Save") {
   dialog.showModal();
 }
 function edit(k, id) {
-  const x = data[k].find((r) => r.id === id) || {},
-    jobs = k === "jobs";
+  const jobs = k === "jobs",
+    record = data[k].find((r) => r.id === id),
+    draft = `record:${k}:${id || "new"}:`,
+    kept = Object.keys(drafts()).filter((name) => name.startsWith(draft)),
+    x = { ...record };
+  for (const name of kept) x[name.slice(draft.length)] = drafts()[name];
   modal(
     (id ? "Edit " : "Add ") + (jobs ? "application" : "outreach"),
-    field(
-      jobs ? "Role" : "Contact name",
-      "name",
-      x.name,
-      "text",
-      'required pattern=".*\\S.*"',
-    ) +
+    (kept.length
+      ? `<div class="notice">Your unsaved changes are back.${btn(`discard:${k}:${id || ""}`, "Discard")}</div>`
+      : "") +
+      field(
+        jobs ? "Role" : "Contact name",
+        "name",
+        x.name,
+        "text",
+        'required autofocus pattern=".*\\S.*"',
+      ) +
       field(
         "Company",
         "company",
@@ -301,12 +399,14 @@ function edit(k, id) {
         "required",
       ) +
       "</div>" +
+      '<div class="with">' +
       field(
         jobs ? "Job link (optional)" : "Channel or contact details",
         "channel",
         x.channel,
       ) +
-      (jobs ? btn("open", "Open job link", "external-link", "link") : "") +
+      (jobs ? btn("open:jobs", "Open", "external-link") : "") +
+      "</div>" +
       area(jobs ? "Job description and notes" : "Notes", "notes", x.notes) +
       '<div class="pair">' +
       field("Next step", "next", x.next) +
@@ -324,12 +424,22 @@ function edit(k, id) {
           "</div>"
         : ""),
     (v) => {
-      if (id) update(x, v);
+      v.channel = link(k, v.channel) || v.channel;
+      if (id) update(record, v);
       else data[k].unshift(update({ id: uuid() }, v));
+      dropDrafts(draft);
       commit();
     },
   );
+  const form = dialog.querySelector("form");
+  form.id = "record";
+  form.dataset.draft = draft;
 }
+const allDue = () =>
+  modal(
+    "Next steps",
+    `<div>${upcoming().map(reminder).join("") || "<p>Add a next step date to any record to see it here.</p>"}</div>`,
+  );
 function commit() {
   dialog.close();
   save();
@@ -347,7 +457,7 @@ async function configure() {
     list[0];
   modal(
     "AI agent",
-    "<p>Ray Prep runs the agent you already have on this computer, with your own account. Your resume, job notes and messages are sent to that provider when you start a session.</p>" +
+    "<p>RayJobPrep runs the agent you already have on this computer, with your own account. Your resume, job notes and messages are sent to that provider when you start a session.</p>" +
       '<div class="providers">' +
       list
         .map(
@@ -475,7 +585,7 @@ function tools() {
 function historyPage() {
   return (
     heading("History", "Reopen a session or continue a conversation.") +
-    `<section class="card list">${data.history.map((s) => `<button class="remind" data-do="session:${s.id}">${icon(agents[s.index][1])}<span><b>${esc(s.title)}</b><p>${esc(agentName(s.config))} · ${date(s.date)}</p></span><em>${running.has(s.id) ? "Running" : s.error ? "Paused" : "Open"}</em></button>`).join("") || '<div class="empty">Your AI sessions will appear here.</div>'}</section>`
+    `<section class="card list">${data.history.map((s) => `<button class="remind" data-do="session:${s.id}">${icon(agents[s.index][1])}<span><b>${esc(s.title)}</b><p>${esc(agentName(s.config))} · ${date(s.date)}</p></span>${badge(running.has(s.id) ? "Running" : s.error ? "Paused" : "Ready")}</button>`).join("") || blank("sparkles", "No sessions yet", "Your AI sessions are saved here so you can pick them up again.", btn("nav:AI tools", "Choose a tool", "arrow-right"))}</section>`
   );
 }
 // Very long or malformed replies can stall the Markdown parser, so show those as text.
@@ -517,7 +627,7 @@ function conversation() {
       ? `<div class="card pending">Waiting for ${esc(s.config.provider)}… You can open another tool while it runs.</div>`
       : s.error
         ? `<section class="card stack"><p>${esc(s.error)}</p>${btn("retry", "Retry with selected agent", "refresh-cw")}</section>`
-        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary">Send reply</button></footer></form>`)
+        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary" title="Ctrl+Enter">Send reply</button></footer></form>`)
   );
 }
 async function generate(s) {
@@ -576,10 +686,6 @@ document.addEventListener("change", async (e) => {
     range = parseInt(el.value.split(" ")[1]);
     render();
   }
-  if (el.id === "filter") {
-    filter = el.selectedIndex ? el.value : "";
-    $("#rows").innerHTML = rows();
-  }
   if (el.id === "file" && el.files.length) {
     const target = el.form.querySelector("textarea");
     try {
@@ -612,7 +718,7 @@ document.addEventListener("change", async (e) => {
         "Replace data",
       );
     } catch {
-      toast("Invalid Ray Prep backup.");
+      toast("Invalid RayJobPrep backup.");
     }
   }
 });
@@ -623,6 +729,10 @@ document.addEventListener("input", (e) => {
   }
   if (e.target.type !== "file" && draftName(e.target))
     keepDraft(draftName(e.target), e.target.value);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.ctrlKey && e.target.matches("textarea"))
+    e.target.form.requestSubmit();
 });
 document.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -672,8 +782,34 @@ document.addEventListener("click", async (e) => {
       filter = { 2: "Reached interview", 3: "Reached offer" }[k] || "";
       render();
       break;
+    case "filter":
+      filter = k;
+      $(".tabs").innerHTML = tabs();
+      $("#rows").innerHTML = rows();
+      $(`.tabs [data-do="filter:${k}"]`).focus();
+      break;
     case "edit":
       edit(k, id);
+      break;
+    case "done": {
+      const x = data[k].find((x) => x.id === id),
+        { due, next } = x;
+      const refresh = () => {
+        save();
+        render();
+        if (dialog.open) allDue();
+      };
+      Object.assign(x, { due: "", next: "" });
+      refresh();
+      toast("Done: " + (next || x.company), () => {
+        Object.assign(x, { due, next });
+        refresh();
+      });
+      break;
+    }
+    case "undo":
+      undo();
+      toast("Restored");
       break;
     case "demo":
       data = demo() ? state.real : (state.sample ??= example());
@@ -681,11 +817,7 @@ document.addEventListener("click", async (e) => {
       save();
       break;
     case "due":
-      modal(
-        "Next steps",
-        upcoming().map(reminder).join("") ||
-          "<p>Add a next step date to any record to see it here.</p>",
-      );
+      allDue();
       break;
     case "delete":
       modal(
@@ -693,6 +825,7 @@ document.addEventListener("click", async (e) => {
         "<p>This action cannot be undone.</p>",
         () => {
           data[k] = data[k].filter((x) => x.id !== id);
+          dropDrafts(`record:${k}:${id}:`);
           if (k === "history") {
             delete drafts()["reply:" + id];
             session = null;
@@ -707,9 +840,18 @@ document.addEventListener("click", async (e) => {
       notice = "";
       render();
       break;
-    case "open":
-      if (!(await api.open($("dialog [name=channel]").value.trim())))
+    case "open": {
+      const value = id
+        ? data[k].find((x) => x.id === id).channel
+        : $("dialog [name=channel]").value;
+      if (!(await api.open(link(k, value) || value)))
         toast("Enter a full link that starts with https://");
+      break;
+    }
+    case "discard":
+      dropDrafts(`record:${k}:${id || "new"}:`);
+      save();
+      edit(k, id);
       break;
     case "close":
       dialog.close();
@@ -722,7 +864,10 @@ document.addEventListener("click", async (e) => {
       const form = $("dialog form");
       if (!form.reportValidity()) return;
       const x = data[k].find((x) => x.id === id);
-      update(x, Object.fromEntries(new FormData(form)));
+      const v = Object.fromEntries(new FormData(form));
+      v.channel = link(k, v.channel) || v.channel;
+      update(x, v);
+      dropDrafts(form.dataset.draft);
       save();
       dialog.close();
       agent = k === "jobs" ? 4 : 3;

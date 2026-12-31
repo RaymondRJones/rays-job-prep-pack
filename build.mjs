@@ -6,7 +6,10 @@ const dir = "app/vendor/";
 fs.mkdirSync(dir, { recursive: true });
 for (const [pkg, files] of Object.entries({
   "lucide-static": [],
-  "@fontsource-variable/inter": ["files/inter-latin-wght-normal.woff2"],
+  "@fontsource-variable/geist": ["files/geist-latin-wght-normal.woff2"],
+  "@fontsource-variable/geist-mono": [
+    "files/geist-mono-latin-wght-normal.woff2",
+  ],
   marked: ["lib/marked.esm.js"],
   dompurify: ["dist/purify.min.js", "LICENSE-MPL"],
   fflate: ["umd/index.js"],
@@ -46,7 +49,7 @@ if (process.argv.includes("--package")) {
   const [out] = await packager({
     dir: ".",
     out: "dist",
-    name: "Ray Prep",
+    name: "RayJobPrep",
     icon: "assets/icon.ico",
     platform: "win32",
     arch: "x64",
@@ -56,7 +59,7 @@ if (process.argv.includes("--package")) {
     prune: false,
   });
   // Stop other programs from running their own code through the app.
-  await flipFuses(out + "/Ray Prep.exe", {
+  await flipFuses(out + "/RayJobPrep.exe", {
     version: FuseVersion.V1,
     [FuseV1Options.RunAsNode]: false,
     [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
@@ -68,7 +71,7 @@ if (process.argv.includes("--package")) {
   execFileSync(process.env.SystemRoot + "\\System32\\tar.exe", [
     "-a",
     "-cf",
-    "dist/Ray-Prep-Windows-x64.zip",
+    "dist/RayJobPrep-Windows-x64.zip",
     "-C",
     out,
     ".",

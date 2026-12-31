@@ -54,6 +54,7 @@ const launch = async () => {
     if (m.type() === "error") console.log(m.text());
   });
   await p.waitForSelector(".stats");
+  assert.equal(await p.title(), "RayJobPrep");
 };
 const click = (s) =>
   p
@@ -180,17 +181,51 @@ try {
   await submit();
   await click("nav:Overview");
   assert.equal(await p.locator(".stat strong").nth(2).innerText(), "1");
+  // Reminders can be ticked off and restored without opening the record.
+  await p.locator('[data-do^="done:jobs"]').click();
+  assert.equal(await p.locator(".remind").count(), 1);
+  await click("undo");
+  assert.equal(await p.locator(".remind").count(), 2);
   // Rejection keeps the interview count, drops the reminder.
   await click("stat:2");
   await p.locator("button.record").click();
   await p.locator("[name=status]").selectOption("Rejected");
   await fill("channel", "file:///C:/Windows/System32/calc.exe");
-  await click("open");
+  await click("open:jobs");
   await p.getByText("Enter a full link").waitFor();
   await submit();
   await click("nav:Overview");
   assert.equal(await p.locator(".stat strong").nth(2).innerText(), "1");
   assert.equal(await p.locator(".remind").count(), 1);
+  // Closing a record keeps unsaved text, and links open without a scheme.
+  await app.evaluate(({ shell }) => {
+    globalThis.opened = [];
+    shell.openExternal = async (url) => opened.push(url);
+  });
+  await click("nav:Applications");
+  await click("filter:Rejected");
+  assert.equal(await p.locator("button.record").count(), 1);
+  await click("edit:jobs");
+  await fill("notes", "Pasted description");
+  await p.keyboard.press("Escape");
+  await click("edit:jobs");
+  assert.equal(
+    await p.locator("[name=notes]").inputValue(),
+    "Pasted description",
+  );
+  await p.locator('[data-do^="discard:"]').click();
+  assert.equal(await p.locator("[name=notes]").inputValue(), "");
+  await click("close");
+  await p.locator("button.record").click();
+  await fill("channel", "example.com/jobs/1");
+  await submit();
+  await p.locator(".open").click();
+  assert.deepEqual(await app.evaluate(() => opened), [
+    "https://example.com/jobs/1",
+  ]);
+  await p.locator("button.record").click();
+  assert.equal(await p.locator("dialog .notice").count(), 0);
+  await click("close");
   // A session ID must never become a path outside its own folder.
   assert.deepEqual(
     await p.evaluate(() => api.model({ provider: "Codex" }, "../..", [])),
