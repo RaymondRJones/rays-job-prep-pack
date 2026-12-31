@@ -3,3 +3,9 @@ dist/
 .tools/
 *.log
 app/vendor/
+.env
+.env.*
+*.rjp
+workspace*.json*
+rayjobprep-*.json
+ray-prep-backup*.json

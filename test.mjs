@@ -8,6 +8,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ray-prep-"));
 // Fake CLIs that record what the app sends and answer in each tool's real format.
 const log = path.join(tmp, "requests.jsonl");
 const bin = path.join(tmp, "bin");
+const cache = path.join(tmp, ".gemini", "tmp");
+fs.mkdirSync(path.join(cache, "existing-project"), { recursive: true });
 fs.mkdirSync(bin);
 fs.writeFileSync(
   path.join(bin, "fake.cjs"),
@@ -18,11 +20,17 @@ else if(a==="login status")say("Logged in");
 else if(a==="debug models")say({models:[{slug:"gpt-test",visibility:"list"},{slug:"secret",visibility:"hide"}]});
 else if(a==="models list -o json")say([{id:"gemini-test"}]);
 else{const input=fs.readFileSync(0,"utf8");
+if(process.env.RAY_TEST_PRIVATE||Boolean(process.env.GEMINI_API_KEY)!==(name==="gemini")||Boolean(process.env.OPENAI_API_KEY)!==(name==="codex")||Boolean(process.env.ANTHROPIC_API_KEY)!==(name==="claude"))throw Error("environment isolation failed");
 if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
+if(input.includes("OUTPUT_LIMIT_TEST")){say("x".repeat(4200000));process.exitCode=0;return;}
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
 if(name==="claude")say({is_error:false,result:"**Practice question**: Tell me about a project."});
 if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
-if(name==="gemini"){say({error:{message:"Quota reached"}});process.exitCode=1}}`,
+if(name==="gemini"){
+const path=require("path");
+const dir=path.join(${JSON.stringify(cache)},path.basename(process.cwd()));
+fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,"chat.json"),input);
+say({error:{message:"Quota reached"}});process.exitCode=1}}`,
 );
 for (const name of ["claude", "codex", "gemini"])
   fs.writeFileSync(
@@ -40,12 +48,17 @@ const launch = async () => {
     args: [...(executablePath ? [] : ["."]), "--user-data-dir=" + tmp],
     env: {
       ...process.env,
+      USERPROFILE: tmp,
+      HOME: tmp,
       PATH: bin + path.delimiter + process.env.PATH,
       GEMINI_API_KEY: "test",
+      OPENAI_API_KEY: "test",
+      ANTHROPIC_API_KEY: "test",
+      RAY_TEST_PRIVATE: "test",
     },
   });
   p = await app.firstWindow();
-  p.setDefaultTimeout(4000);
+  p.setDefaultTimeout(10000);
   p.on("pageerror", (e) => {
     errors.push(e.message);
     console.log(e);
@@ -69,7 +82,30 @@ const pick = async (provider, model) => {
   await submit();
 };
 try {
+  const file = path.join(tmp, "workspace.json");
+  const previous = path.join(tmp, "workspace.previous.json");
+  const legacy = JSON.stringify({
+    config: { provider: "", model: "" },
+    real: {
+      jobs: [],
+      people: [],
+      history: [],
+      resume: "Migration marker",
+      profile: "",
+      target: "",
+    },
+  });
+  for (const f of [file, previous]) fs.writeFileSync(f, legacy);
   await launch();
+  for (const f of [file, previous]) {
+    const bytes = fs.readFileSync(f);
+    assert.ok(bytes.includes("RayJobPrep:v1"));
+    assert.ok(!bytes.includes("Migration marker"));
+  }
+  assert.equal(
+    (await p.evaluate(() => api.load())).current.real.resume,
+    "Migration marker",
+  );
   await p.screenshot({ path: path.join(tmp, "empty.png") });
   console.log(tmp);
   const pdf = await app.evaluate(async ({ BrowserWindow }) =>
@@ -170,6 +206,62 @@ try {
   await fill("input", "Priya at Acme");
   await p.locator("#run .primary").click();
   await p.getByText("Quota reached").waitFor();
+  assert.match(requests().at(-1).args.join(" "), /--policy no-tools.toml/);
+  assert.deepEqual(fs.readdirSync(cache), ["existing-project"]);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, "agent-sessions")), []);
+  const limit = await p.evaluate(() =>
+    api.model({ provider: "Claude Code", model: "" }, crypto.randomUUID(), [
+      { content: "Test" },
+      { content: "OUTPUT_LIMIT_TEST" },
+    ]),
+  );
+  assert.match(limit.error, /exceeded 4 MiB/);
+  await app.evaluate(({ dialog }, root) => {
+    dialog.showSaveDialog = async (_, opts) => ({
+      filePath: root + "/" + opts.defaultPath,
+    });
+  }, tmp);
+  await click("backup");
+  await click("export");
+  await p.getByText("Backup exported").waitFor();
+  const encrypted = path.join(tmp, "rayjobprep-backup.rjp");
+  assert.ok(!fs.readFileSync(encrypted).includes("Acme"));
+  await click("export:portable");
+  const portable = path.join(tmp, "rayjobprep-plaintext.json");
+  for (let i = 0; i < 100 && !fs.existsSync(portable); i++)
+    await p.waitForTimeout(20);
+  const saved = JSON.parse(fs.readFileSync(portable, "utf8"));
+  assert.equal(saved.real.jobs[0].company, "Acme");
+  assert.ok(!saved.sample);
+  const invalid = structuredClone(saved);
+  invalid.real.history[0].config.provider = "Unknown";
+  await p.locator("#restore").setInputFiles({
+    name: "invalid.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(invalid)),
+  });
+  await p.getByText(/Invalid RayJobPrep backup/).waitFor();
+  await p.locator("#restore").setInputFiles(encrypted);
+  await p.getByText("Replace personal workspace?").waitFor();
+  await submit();
+  await p.waitForSelector(".stats");
+  await click("backup");
+  saved.config.provider = "Claude Code";
+  saved.real.history[0].messages[0].content = "Untrusted backup instructions";
+  await p.locator("#restore").setInputFiles({
+    name: "trusted.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(saved)),
+  });
+  await p.getByText("Replace personal workspace?").waitFor();
+  await submit();
+  await p.waitForSelector("dialog", { state: "hidden" });
+  const restored = (await p.evaluate(() => api.load())).current;
+  assert.equal(restored.config.provider, "Gemini");
+  assert.match(
+    restored.real.history[0].messages[0].content,
+    /job search coach/,
+  );
   await app.close();
   await launch();
   assert.equal(await p.locator(".stat strong").first().innerText(), "1");
@@ -272,7 +364,6 @@ try {
     { error: "Invalid session." },
   );
   await app.close();
-  const file = path.join(tmp, "workspace.json");
   fs.writeFileSync(file, '{"real":{');
   await launch();
   await p.getByText("Your data file was damaged").waitFor();

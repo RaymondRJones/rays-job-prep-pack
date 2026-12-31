@@ -119,6 +119,56 @@ function find(bin) {
       if (fs.existsSync(file)) return file;
     }
 }
+// Pass only runtime settings and the selected provider's authentication.
+function environment(file) {
+  const bin = path.parse(file).name.toLowerCase();
+  const auth = {
+    claude: [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CONFIG_DIR",
+    ],
+    codex: ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"],
+    gemini: [
+      "GEMINI_API_KEY",
+      "GOOGLE_API_KEY",
+      "GOOGLE_GENAI_USE_VERTEXAI",
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "GOOGLE_CLOUD_PROJECT",
+      "GOOGLE_CLOUD_LOCATION",
+    ],
+  };
+  const keys = new Set([
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "COMSPEC",
+    "PATH",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "HOME",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "USERDOMAIN",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "PROCESSOR_ARCHITECTURE",
+    "LANG",
+    "TERM",
+    "NUMBER_OF_PROCESSORS",
+    ...(auth[bin] || []),
+  ]);
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => keys.has(k.toUpperCase())),
+  );
+}
 function run(
   file,
   args,
@@ -126,22 +176,30 @@ function run(
 ) {
   return new Promise((resolve, reject) => {
     const shim = file.endsWith(".cmd");
+    const options = { cwd, env: environment(file), windowsHide: true };
+    // Only fixed flags and validated model IDs go through npm's Windows shim.
+    // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
+    if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
+      throw Error("Invalid CLI path or flags.");
     const child = shim
       ? spawn(
-          `"${file}"`,
-          args.map((a) => `"${a}"`),
-          {
-            cwd,
-            shell: true,
-            windowsHide: true,
-          },
+          path.join(process.env.SystemRoot, "System32", "cmd.exe"),
+          [
+            "/d",
+            "/v:off",
+            "/s",
+            "/c",
+            '"' + [file, ...args].map((a) => '"' + a + '"').join(" ") + '"',
+          ],
+          { ...options, windowsVerbatimArguments: true },
         )
-      : spawn(file, args, { cwd, windowsHide: true });
+      : spawn(file, args, options);
     let out = "",
       err = "",
       reason;
     // The CLIs start helper processes, so stop the whole tree.
     const stop = (why) => {
+      if (reason) return;
       reason = why;
       spawn(
         process.env.SystemRoot + "\\System32\\taskkill.exe",
@@ -157,8 +215,19 @@ function run(
       timeout,
     );
     signal?.addEventListener("abort", abort);
-    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
-    child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
+    let received = 0;
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding("utf8").on("data", (chunk) => {
+        if (reason) return;
+        received += Buffer.byteLength(chunk);
+        if (received > 4 * 1024 * 1024)
+          return stop(
+            "Agent output exceeded 4 MiB. Ask for a shorter response.",
+          );
+        if (stream === child.stdout) out += chunk;
+        else err += chunk;
+      });
+    }
     child.stdin.on("error", () => {});
     child.on("error", reject);
     child.on("close", (code) => {
@@ -208,8 +277,20 @@ async function ask(config, messages, cwd, signal) {
   const p =
     Object.hasOwn(providers, config.provider) && providers[config.provider];
   if (!p) throw Error("Choose Claude Code, Codex or Gemini, then retry.");
-  if (config.model && !/^[\w.:/-]+$/.test(config.model))
+  if (
+    typeof config.model !== "string" ||
+    (config.model && !/^[\w][\w.:/-]{0,199}$/.test(config.model))
+  )
     throw Error("That model name is not valid.");
+  if (
+    !Array.isArray(messages) ||
+    messages.length < 2 ||
+    messages.length > 500 ||
+    messages.some((m) => typeof m?.content !== "string") ||
+    messages.reduce((sum, m) => sum + Buffer.byteLength(m.content), 0) >
+      2 * 1024 * 1024
+  )
+    throw Error("Conversation too large. Start a shorter session.");
   const file = find(p.bin);
   if (!file)
     throw Error(config.provider + " is not installed. Run: " + p.install);
@@ -224,20 +305,14 @@ async function ask(config, messages, cwd, signal) {
     '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n',
   );
   const text = disarm(transcript(messages));
+  const cleanup = config.provider === "Gemini" ? geminiCleanup(cwd) : null;
   const result = await run(file, p.args(config.model), {
     input: config.provider === "Claude Code" ? text : system + "\n\n" + text,
     cwd,
     signal,
     timeout: 600000,
   }).finally(() => {
-    if (config.provider !== "Gemini") return;
-    // Gemini CLI keeps a copy of every chat, filed under the session folder's name.
-    for (const dir of ["tmp", "history"])
-      fs.rmSync(path.join(home, ".gemini", dir, path.basename(cwd)), {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-      });
+    cleanup?.();
   });
   const answer = p.answer(result);
   if (answer.text?.trim()) return rearm(answer.text);
@@ -246,5 +321,26 @@ async function ask(config, messages, cwd, signal) {
       result.err.match(/^.*error.*$/im)?.[0].trim() ||
       config.provider + " returned no answer.",
   );
+}
+// Gemini names local project caches after the working directory. Only remove
+// fresh, app-namespaced entries. Do not follow junctions or touch prior data.
+function geminiCleanup(cwd) {
+  const name = path.basename(cwd);
+  if (!/^rayjobprep-[a-f0-9-]{36}-[a-zA-Z0-9]{6}$/.test(name))
+    throw Error("Invalid temporary directory.");
+  const root = path.join(home, ".gemini");
+  const dirs = ["tmp", "history"].map((k) => path.join(root, k, name));
+  const linked = (file) =>
+    fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
+  const unsafe = (dir) =>
+    linked(root) || linked(path.dirname(dir)) || linked(dir);
+  if (dirs.some((dir) => unsafe(dir) || fs.existsSync(dir)))
+    throw Error("Cannot safely prepare Gemini storage.");
+  return () => {
+    for (const dir of dirs) {
+      if (unsafe(dir)) throw Error("Cannot safely clean up Gemini storage.");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  };
 }
 module.exports = { status, ask };

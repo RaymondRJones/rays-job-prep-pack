@@ -1,4 +1,5 @@
 import icons from "./vendor/icons.js";
+import { validateBackup } from "./backup.js";
 import { marked } from "./vendor/marked.esm.js";
 import {
   agents,
@@ -63,16 +64,23 @@ const valid = (v) => {
     return null;
   }
 };
-const loaded = await api.load();
+const loaded = await api.load().catch(() => {
+  main.textContent =
+    "Cannot access secure storage. Check your Windows account and available disk space, then reopen RayJobPrep.";
+  return null;
+});
+if (!loaded) throw Error("Workspace unavailable");
 let notice = "";
 let state = valid(loaded.current);
-if (!state && loaded.exists) {
-  const name = await api.quarantine();
+if (!state && (loaded.exists || loaded.previous)) {
+  const name = loaded.exists ? await api.quarantine() : null;
   state = valid(loaded.previous);
   notice =
-    "Your data file was damaged, so it was set aside as " +
-    name +
-    ". " +
+    (name
+      ? "Your data file was damaged or unreadable and was set aside as " +
+        name +
+        ". "
+      : "Your data file was missing. ") +
     (state
       ? "RayJobPrep opened the copy saved before your last session."
       : "No earlier copy was found. Restore a backup from Local data.");
@@ -530,12 +538,14 @@ async function readFile(file) {
     });
     try {
       const doc = await loading.promise;
+      if (doc.numPages > 100) throw Error("PDF page limit");
       let text = "";
       for (let i = 1; i <= doc.numPages; i++) {
         const content = await (await doc.getPage(i)).getTextContent();
         text +=
           content.items.map((t) => t.str + (t.hasEOL ? "\n" : " ")).join("") +
           "\n";
+        if (text.length > 500000) throw Error("Document text limit");
       }
       return text.trim();
     } finally {
@@ -543,9 +553,15 @@ async function readFile(file) {
     }
   }
   if (/\.docx$/i.test(file.name)) {
+    let found = false;
     const xml = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()), {
-      filter: (x) =>
-        x.name === "word/document.xml" && x.originalSize < 20000000,
+      filter: (x) => {
+        if (x.name !== "word/document.xml") return false;
+        if (found || x.originalSize > 8000000)
+          throw Error("Invalid document size");
+        found = true;
+        return true;
+      },
     })["word/document.xml"];
     const doc = new DOMParser().parseFromString(
       fflate.strFromU8(xml),
@@ -656,9 +672,11 @@ async function generate(s) {
 function backup() {
   modal(
     "Local data",
-    "<p>Your profile, records and AI conversations are stored on this computer in plain text. Backups include your personal workspace and agent choice. Sample data is excluded.</p>" +
-      btn("export", "Export backup", "download") +
-      '<label>Restore a backup<input id="restore" type="file" accept=".json"></label>',
+    "<p>Windows protects your workspace and recovery copy. Encrypted backups require this Windows account on this PC. Backups include drafts and history and exclude sample data.</p>" +
+      btn("export", "Export encrypted backup", "download") +
+      "<p>To move to another PC, export a readable JSON file. Anyone with that file can see your personal information.</p>" +
+      btn("export:portable", "Export unencrypted JSON", "download") +
+      '<label>Restore a trusted backup<input id="restore" type="file" accept=".json,.rjp"></label>',
   );
 }
 function validate(v) {
@@ -693,35 +711,50 @@ document.addEventListener("change", async (e) => {
     const target = el.form.querySelector("textarea");
     try {
       const text = await readFile(el.files[0]);
+      if (text.length > 500000)
+        return toast("Choose a document with at most 500,000 characters.");
       if (!text.trim()) throw Error();
+      if (!target.isConnected) return;
       target.value = text;
       keepDraft(draftName(target), text);
       toast("Text imported. Review it before continuing.");
     } catch (err) {
       console.error(err);
-      toast("Could not read the document. Paste the text instead.");
+      toast(
+        "Import failed. Use a file under 12 MB and at most 100 PDF pages, or paste the text.",
+      );
     }
   }
   if (el.id === "restore" && el.files.length) {
     try {
-      const v = JSON.parse(await el.files[0].text());
-      validate(v);
+      const file = el.files[0];
+      if (file.size > 64 * 1024 * 1024) return toast("Backup exceeds 64 MiB.");
+      const v = await api.restore(new Uint8Array(await file.arrayBuffer()));
+      validateBackup(v);
+      if (!el.isConnected || !dialog.open) return;
       if (running.size) return toast("Finish running sessions first.");
       modal(
         "Replace personal workspace?",
-        "<p>This replaces all your records, profile, sessions and settings with this backup.</p>",
-        () => {
+        "<p>This replaces your records, profile, drafts and history. Your current agent stays selected. Restored conversations will use it when you reply.</p>",
+        async () => {
+          for (const s of v.real.history) s.config = { ...state.config };
+          clearTimeout(draftTimer);
+          try {
+            await api.save({ ...state, real: v.real });
+          } catch {
+            return toast("Restore failed. Check available storage.");
+          }
           state.real = v.real;
-          state.config = agentConfig(v.config);
           data = state.real;
           dialog.close();
-          save();
           go("Overview");
         },
         "Replace data",
       );
     } catch {
-      toast("Invalid RayJobPrep backup.");
+      toast(
+        "Invalid RayJobPrep backup. Encrypted files require the original Windows account and PC.",
+      );
     }
   }
 });
@@ -766,6 +799,10 @@ document.addEventListener("submit", (e) => {
     generate(session);
   }
   if (e.target.id === "reply" && v.answer.trim()) {
+    if (!session.config.provider) {
+      if (!state.config.provider) return configure();
+      session.config = { ...state.config };
+    }
     session.messages.push({ role: "user", content: v.answer });
     delete drafts()["reply:" + session.id];
     generate(session);
@@ -906,6 +943,7 @@ document.addEventListener("click", async (e) => {
       main.scrollTop = main.scrollHeight;
       break;
     case "retry":
+      if (!state.config.provider) return configure();
       session.config = { ...state.config };
       generate(session);
       break;
@@ -920,8 +958,19 @@ document.addEventListener("click", async (e) => {
       backup();
       break;
     case "export":
-      if (await api.export({ real: state.real, config: state.config }))
-        toast("Backup exported");
+      try {
+        if (
+          await api.export(
+            { real: state.real, config: state.config },
+            k === "portable",
+          )
+        )
+          toast("Backup exported");
+      } catch {
+        toast(
+          "Export failed. Choose a different location and keep the backup under 64 MiB.",
+        );
+      }
       break;
   }
 });

@@ -1,0 +1,82 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { safeStorage } = require("electron");
+
+const prefix = Buffer.from("RayJobPrep:v1\n");
+const protectedFile = (bytes) =>
+  bytes.subarray(0, prefix.length).equals(prefix);
+const protect = (text) =>
+  Buffer.concat([prefix, safeStorage.encryptString(text)]);
+const decode = (bytes) =>
+  JSON.parse(
+    protectedFile(bytes)
+      ? safeStorage.decryptString(bytes.subarray(prefix.length))
+      : bytes.toString("utf8"),
+  );
+
+// Synchronous writes keep overlapping draft saves and the last save before
+// window close in order. Never fall back to writing cleartext on a key error.
+function replace(file, bytes) {
+  fs.writeFileSync(file + ".tmp", bytes);
+  fs.renameSync(file + ".tmp", file);
+}
+function workspace(dir) {
+  if (!safeStorage.isEncryptionAvailable())
+    throw Error("Encryption unavailable");
+  const file = path.join(dir, "workspace.json");
+  const previous = path.join(dir, "workspace.previous.json");
+  let kept = false;
+  function read(name) {
+    if (!fs.existsSync(name)) return null;
+    const bytes = fs.readFileSync(name);
+    if (!protectedFile(bytes)) {
+      // Migrate the recovery copy as well, even if the JSON needs repair.
+      replace(name, protect(bytes.toString("utf8")));
+    }
+    try {
+      return decode(bytes);
+    } catch {
+      return null;
+    }
+  }
+  return {
+    load() {
+      return {
+        exists: fs.existsSync(file),
+        current: read(file),
+        previous: read(previous),
+      };
+    },
+    quarantine() {
+      const name = "workspace-damaged-" + Date.now() + ".json";
+      fs.renameSync(file, path.join(dir, name));
+      return name;
+    },
+    save(data) {
+      const encrypted = protect(JSON.stringify(data));
+      if (!kept && fs.existsSync(file))
+        replace(previous, fs.readFileSync(file));
+      kept = true;
+      replace(file, encrypted);
+    },
+    exportTo(target, data, portable) {
+      if (
+        [file, previous, file + ".tmp", previous + ".tmp"].some(
+          (x) => path.relative(x, target) === "",
+        )
+      )
+        throw Error("Choose a different backup location.");
+      const text = JSON.stringify(data);
+      const bytes = portable ? Buffer.from(text) : protect(text);
+      if (bytes.length > MAX_BACKUP) throw Error("Backup exceeds 64 MiB.");
+      fs.writeFileSync(target, bytes);
+    },
+  };
+}
+const MAX_BACKUP = 64 * 1024 * 1024;
+function restore(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length > MAX_BACKUP)
+    throw Error("Invalid backup size.");
+  return decode(Buffer.from(bytes));
+}
+module.exports = { workspace, restore };

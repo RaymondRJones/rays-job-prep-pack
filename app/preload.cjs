@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld(
       "quarantine",
       "save",
       "export",
+      "restore",
       "open",
       "agents",
       "model",

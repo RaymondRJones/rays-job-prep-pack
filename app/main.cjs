@@ -42,13 +42,7 @@ async function openChrome(url) {
   }
 }
 const tasks = new Map();
-const read = (file) => {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
+const { workspace, restore } = require("./storage.cjs");
 app.setName("RayJobPrep");
 // Data stays in the folder the app used before it was renamed.
 if (!app.commandLine.hasSwitch("user-data-dir"))
@@ -57,9 +51,17 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else
   app.whenReady().then(() => {
     const dir = app.getPath("userData");
-    const file = path.join(dir, "workspace.json"),
-      previous = path.join(dir, "workspace.previous.json");
-    let kept = false;
+    let store;
+    try {
+      store = workspace(dir);
+    } catch {
+      dialog.showErrorBox(
+        "Storage unavailable",
+        "Windows encryption is unavailable. Your workspace has not been changed.",
+      );
+      app.quit();
+      return;
+    }
     nativeTheme.themeSource = "dark";
     // Clear folders left behind if the app closed during a session.
     fs.rmSync(path.join(dir, "agent-sessions"), {
@@ -88,28 +90,18 @@ else
     win.webContents.session.setPermissionRequestHandler((_, permission, cb) =>
       cb(permission === "clipboard-sanitized-write"),
     );
-    ipcMain.handle("load", () => ({
-      exists: fs.existsSync(file),
-      current: read(file),
-      previous: read(previous),
-    }));
-    ipcMain.handle("quarantine", () => {
-      const name = "workspace-damaged-" + Date.now() + ".json";
-      fs.renameSync(file, path.join(dir, name));
-      return name;
-    });
-    ipcMain.handle("save", (_, data) => {
-      // Keep the last good file from before this launch as a fallback.
-      if (!kept && fs.existsSync(file)) fs.copyFileSync(file, previous);
-      kept = true;
-      fs.writeFileSync(file + ".tmp", JSON.stringify(data));
-      fs.renameSync(file + ".tmp", file);
-    });
-    ipcMain.handle("export", async (_, data) => {
+
+    ipcMain.handle("load", () => store.load());
+    ipcMain.handle("save", (_, data) => store.save(data));
+    ipcMain.handle("quarantine", () => store.quarantine());
+    ipcMain.handle("restore", (_, bytes) => restore(bytes));
+    ipcMain.handle("export", async (_, data, portable = false) => {
       const { filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: "rayjobprep-backup.json",
+        defaultPath: portable
+          ? "rayjobprep-plaintext.json"
+          : "rayjobprep-backup.rjp",
       });
-      if (filePath) fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+      if (filePath) store.exportTo(filePath, data, portable === true);
       return !!filePath;
     });
     ipcMain.handle("open", (_, link, browser) => {
@@ -124,12 +116,24 @@ else
     ipcMain.handle("cancel", (_, id) => tasks.get(id)?.abort());
     ipcMain.handle("agents", status);
     ipcMain.handle("model", async (_, config, id, messages) => {
-      // The ID names a folder that is deleted afterwards, so it must be a plain UUID.
-      if (!/^[a-f0-9-]{36}$/.test(id)) return { error: "Invalid session." };
+      // A renderer ID is only a cancellation handle. Never use it as a path.
+      if (
+        typeof id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(id) ||
+        tasks.has(id)
+      )
+        return { error: "Invalid session." };
       const controller = new AbortController();
       tasks.set(id, controller);
       try {
-        const cwd = path.join(dir, "agent-sessions", id);
+        const root = path.join(dir, "agent-sessions");
+        fs.mkdirSync(root, { recursive: true });
+        const cwd = fs.mkdtempSync(
+          path.join(
+            root,
+            "rayjobprep-" + require("node:crypto").randomUUID() + "-",
+          ),
+        );
         return await ask(config, messages, cwd, controller.signal).finally(() =>
           fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
         );

@@ -1,0 +1,133 @@
+import { agents, stages, contacts, prompt } from "./data.js";
+
+function check(condition) {
+  if (!condition) throw Error("Invalid backup");
+}
+const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const text = (v) => typeof v === "string";
+const uuid =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const date = (v) =>
+  text(v) &&
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  new Date(v).toISOString().startsWith(v);
+const fields = (v, allowed) =>
+  check(object(v) && Object.keys(v).every((k) => allowed.includes(k)));
+function config(c, optional = false) {
+  fields(c, ["provider", "model"]);
+  check(
+    ["Claude Code", "Codex", "Gemini"].includes(c.provider) ||
+      (optional && c.provider === ""),
+  );
+  check(text(c.model) && (!c.model || /^[\w][\w.:/-]{0,199}$/.test(c.model)));
+}
+// Only personal workspace exports are portable. Sample data stays on this PC.
+export function validateBackup(v) {
+  fields(v, ["config", "real"]);
+  config(v.config, true);
+  const d = v.real;
+  fields(d, [
+    "jobs",
+    "people",
+    "history",
+    "target",
+    "profile",
+    "resume",
+    "drafts",
+  ]);
+  check([d.target, d.profile, d.resume].every(text));
+  const ids = new Set();
+  for (const key of ["jobs", "people", "history"]) {
+    check(Array.isArray(d[key]) && d[key].length <= 20000);
+    for (const x of d[key]) {
+      check(
+        object(x) &&
+          text(x.id) &&
+          uuid.test(x.id) &&
+          !ids.has(x.id) &&
+          date(x.date),
+      );
+      ids.add(x.id);
+      if (key === "history") session(x);
+      else {
+        fields(x, [
+          "id",
+          "date",
+          "name",
+          "company",
+          "status",
+          "due",
+          "channel",
+          "notes",
+          "next",
+          "reached",
+        ]);
+        check(Object.values(x).every(text) && text(x.name) && text(x.company));
+        check(x.due === "" || date(x.due));
+        check((key === "jobs" ? stages : contacts).includes(x.status));
+        if (x.reached !== undefined) check(stages.includes(x.reached));
+      }
+    }
+  }
+  if (d.drafts !== undefined) {
+    check(object(d.drafts));
+    for (const [name, value] of Object.entries(d.drafts)) {
+      check(text(value));
+      const parts = name.split(":");
+      if (parts[0] === "record") {
+        check(
+          parts.length === 4 &&
+            ["jobs", "people"].includes(parts[1]) &&
+            (parts[2] === "new" || uuid.test(parts[2])) &&
+            [
+              "name",
+              "company",
+              "date",
+              "due",
+              "channel",
+              "status",
+              "notes",
+              "next",
+            ].includes(parts[3]),
+        );
+      } else
+        check(
+          /^(profile:(target|resume|profile)|tool:[0-5])$/.test(name) ||
+            (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
+        );
+    }
+  }
+}
+function session(s) {
+  fields(s, ["id", "index", "date", "title", "error", "config", "messages"]);
+  config(s.config, true);
+  check(
+    Number.isInteger(s.index) &&
+      agents[s.index] &&
+      text(s.title) &&
+      text(s.error ?? ""),
+  );
+  check(
+    Array.isArray(s.messages) &&
+      s.messages.length >= 2 &&
+      s.messages.length <= 501,
+  );
+  s.messages.forEach((m, i) => {
+    fields(m, ["role", "content"]);
+    check(
+      text(m.content) &&
+        m.role === (i === 0 ? "system" : i % 2 ? "user" : "assistant"),
+    );
+  });
+  const context = JSON.parse(s.messages[1].content);
+  fields(context, ["target", "role", "input", "resume"]);
+  check(
+    text(context.input) && text(context.target) && text(context.resume ?? ""),
+  );
+  if (context.role !== undefined) {
+    fields(context.role, ["company", "title", "description"]);
+    check(Object.values(context.role).every(text));
+  }
+  // Imported chats must use the app's current trusted coaching instructions.
+  s.messages[0] = prompt(s.index, "", null, {})[0];
+}

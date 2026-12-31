@@ -37,7 +37,11 @@ Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepar
 
 ## Data and privacy
 
-The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory, `%APPDATA%\Ray Prep`. The folder keeps the app's earlier name so existing data still loads. Closing the app retains this data. A copy from before the last session is kept beside it and used if the main file is damaged. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
+On first launch this version automatically encrypts the workspace and recovery copy in `%APPDATA%\Ray Prep` using Windows account protection through Electron safeStorage. Close older versions before upgrading. Older builds cannot read the upgraded files. This protects files at rest. Other programs running as you can still access your data. Old exports and previously quarantined files may still contain readable data.
+
+Under **Local data**, choose **Export encrypted backup** for recovery on this PC with the same Windows account. To change PCs, export unencrypted JSON first, transfer it securely, and remove the portable file when finished. Both formats include drafts and history. Restoring a trusted backup replaces personal data after confirmation and keeps your current agent for future replies. Sample data is excluded. Deleting a record can leave copies in old sessions, recovery files and exports.
+
+The app limits document imports to 12 MB and 500,000 characters, PDFs to 100 pages, backups to 64 MiB and agent output to 4 MiB per request. CLI processes receive selected runtime variables and provider-specific authentication variables. Custom proxy and provider overrides may require configuration in the CLI itself. Gemini cache cleanup targets newly created directories for the current run. A crash or CLI update may leave copies behind.
 
 Opening a job link shares the URL with your browser. Each AI session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
 
