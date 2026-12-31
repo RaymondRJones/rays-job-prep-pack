@@ -3,6 +3,25 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 const home = os.homedir();
+const windows = process.platform === "win32";
+// Apps opened from Finder get a bare PATH, so add where the CLIs and Node live.
+if (!windows) {
+  const nvm = path.join(home, ".nvm", "versions", "node");
+  process.env.PATH = [
+    process.env.PATH,
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    path.join(home, ".local", "bin"),
+    path.join(home, ".npm-global", "bin"),
+    path.join(home, ".volta", "bin"),
+    path.join(home, ".bun", "bin"),
+    ...(fs.existsSync(nvm)
+      ? fs.readdirSync(nvm).map((v) => path.join(nvm, v, "bin"))
+      : []),
+  ]
+    .filter(Boolean)
+    .join(path.delimiter);
+}
 const parse = (text) => {
   try {
     return JSON.parse(text.slice(text.search(/[[{]/)));
@@ -19,7 +38,9 @@ const rearm = (text) => text.replaceAll("\uff20", "@");
 const providers = {
   "Claude Code": {
     bin: "claude",
-    install: "irm https://claude.ai/install.ps1 | iex",
+    install: windows
+      ? "irm https://claude.ai/install.ps1 | iex"
+      : "curl -fsSL https://claude.ai/install.sh | bash",
     login: "claude auth login",
     args: (model) => [
       ...["-p", "--output-format", "json", "--tools", "", "--safe-mode"],
@@ -114,7 +135,7 @@ function find(bin) {
   ];
   // Skip relative PATH entries, which could pick up a program from any folder.
   for (const dir of dirs.filter(path.isAbsolute))
-    for (const ext of [".exe", ".cmd"]) {
+    for (const ext of windows ? [".exe", ".cmd"] : [""]) {
       const file = path.join(dir, bin + ext);
       if (fs.existsSync(file)) return file;
     }
@@ -152,6 +173,10 @@ function environment(file) {
     "APPDATA",
     "LOCALAPPDATA",
     "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
     "HOMEDRIVE",
     "HOMEPATH",
     "USERNAME",
@@ -176,7 +201,12 @@ function run(
 ) {
   return new Promise((resolve, reject) => {
     const shim = file.endsWith(".cmd");
-    const options = { cwd, env: environment(file), windowsHide: true };
+    const options = {
+      cwd,
+      env: environment(file),
+      windowsHide: true,
+      detached: !windows,
+    };
     // Only fixed flags and validated model IDs go through npm's Windows shim.
     // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
     if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
@@ -201,6 +231,14 @@ function run(
     const stop = (why) => {
       if (reason) return;
       reason = why;
+      if (!windows) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+        return;
+      }
       spawn(
         process.env.SystemRoot + "\\System32\\taskkill.exe",
         ["/pid", String(child.pid), "/T", "/F"],

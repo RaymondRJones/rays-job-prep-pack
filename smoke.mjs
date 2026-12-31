@@ -1,0 +1,34 @@
+// The packaged app blocks Node debugging, so open it the way Chrome tools do.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+const child = spawn(
+  process.argv[2],
+  [
+    "--user-data-dir=" + fs.mkdtempSync(path.join(os.tmpdir(), "rayjobprep-")),
+    "--remote-debugging-port=9377",
+    "--use-mock-keychain",
+  ],
+  { stdio: "inherit" },
+);
+let browser;
+try {
+  for (let i = 0; i < 60 && !browser; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    browser = await chromium
+      .connectOverCDP("http://127.0.0.1:9377")
+      .catch(() => null);
+  }
+  assert.ok(browser, "The packaged app did not start.");
+  const page = browser.contexts()[0].pages()[0];
+  await page.waitForSelector(".stats");
+  assert.equal(await page.title(), "RayJobPrep");
+  await page.screenshot({ path: "dist/smoke.png" });
+  console.log("Packaged app opens");
+} finally {
+  await browser?.close();
+  child.kill();
+}

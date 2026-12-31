@@ -66,7 +66,7 @@ const valid = (v) => {
 };
 const loaded = await api.load().catch(() => {
   main.textContent =
-    "Cannot access secure storage. Check your Windows account and available disk space, then reopen RayJobPrep.";
+    "Cannot access secure storage. Check your account on this computer and available disk space, then reopen RayJobPrep.";
   return null;
 });
 if (!loaded) throw Error("Workspace unavailable");
@@ -698,7 +698,7 @@ function conversation() {
       ? `<div class="card pending">Waiting for ${esc(s.config.provider)}… You can open another tool while it runs.</div>`
       : s.error
         ? `<section class="card stack"><p>${esc(s.error)}</p>${btn("retry", "Retry with selected agent", "refresh-cw")}</section>`
-        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary" title="Ctrl+Enter">Send reply</button></footer></form>`)
+        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer>${btn("copy", "Copy last response", "copy")}<button class="primary" title="Ctrl+Enter or Command+Enter">Send reply</button></footer></form>`)
   );
 }
 function continueSession(answer) {
@@ -755,7 +755,7 @@ async function generate(s) {
 function backup() {
   modal(
     "Local data",
-    "<p>Windows protects your workspace and recovery copy. Encrypted backups require this Windows account on this PC. Backups include drafts and history and exclude sample data.</p>" +
+    "<p>Your workspace and recovery copy are encrypted. Encrypted backups only open with this account on this computer. Backups include drafts and history and exclude sample data.</p>" +
       btn("export", "Export encrypted backup", "download") +
       "<p>To move to another PC, export a readable JSON file. Anyone with that file can see your personal information.</p>" +
       btn("export:portable", "Export unencrypted JSON", "download") +
@@ -771,7 +771,7 @@ function confirmRestore(v) {
   if (running.size) return toast("Finish running sessions first.");
   modal(
     "Replace personal workspace?",
-    "<p>This replaces your records, profile, drafts and history. RayJobPrep will save one encrypted undo copy on this PC. Your current agent stays selected. You will be asked before sharing any restored chat.</p>",
+    "<p>This replaces your records, profile, drafts and history. RayJobPrep will save one encrypted undo copy on this computer. Your current agent stays selected. You will be asked before sharing any restored chat.</p>",
     async () => {
       const form = dialog.querySelector("form");
       form.inert = true;
@@ -853,7 +853,7 @@ document.addEventListener("change", async (e) => {
       if (el.isConnected && dialog.open) confirmRestore(v);
     } catch {
       toast(
-        "Invalid RayJobPrep backup. Encrypted files require the original Windows account and PC.",
+        "Invalid RayJobPrep backup. Encrypted files only open with the original account and computer.",
       );
     }
   }
@@ -867,7 +867,11 @@ document.addEventListener("input", (e) => {
     keepDraft(draftName(e.target), e.target.value);
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.ctrlKey && e.target.matches("textarea"))
+  if (
+    e.key === "Enter" &&
+    (e.ctrlKey || e.metaKey) &&
+    e.target.matches("textarea")
+  )
     e.target.form.requestSubmit();
 });
 document.addEventListener("submit", (e) => {

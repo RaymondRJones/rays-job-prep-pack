@@ -32,10 +32,15 @@ const dir=path.join(${JSON.stringify(cache)},path.basename(process.cwd()));
 fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,"chat.json"),input);
 say({error:{message:"Quota reached"}});process.exitCode=1}}`,
 );
+const windows = process.platform === "win32";
+const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;
 for (const name of ["claude", "codex", "gemini"])
   fs.writeFileSync(
-    path.join(bin, name + ".cmd"),
-    `@"${process.execPath}" "${path.join(bin, "fake.cjs")}" ${name} %*\r\n`,
+    path.join(bin, name + (windows ? ".cmd" : "")),
+    windows
+      ? `@${fake} ${name} %*\r\n`
+      : `#!/bin/sh\nexec ${fake} ${name} "$@"\n`,
+    { mode: 0o755 },
   );
 const requests = () =>
   fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse);
@@ -45,7 +50,11 @@ const launch = async () => {
   const executablePath = process.argv[2];
   app = await _electron.launch({
     executablePath,
-    args: [...(executablePath ? [] : ["."]), "--user-data-dir=" + tmp],
+    args: [
+      ...(executablePath ? [] : ["."]),
+      "--user-data-dir=" + tmp,
+      "--use-mock-keychain",
+    ],
     env: {
       ...process.env,
       USERPROFILE: tmp,
@@ -341,10 +350,16 @@ try {
     const cp = process.getBuiltinModule("child_process");
     const spawn = cp.spawn;
     cp.spawn = (file, args, options) => {
-      if (!file.endsWith("chrome.exe")) return spawn(file, args, options);
+      if (!/chrome\.exe$|^\/usr\/bin\/open$/.test(file))
+        return spawn(file, args, options);
+      // The Mac helper exits with an error the first time, as if Chrome is missing.
+      const code = globalThis.chromeLaunch ? 0 : 1;
       globalThis.chromeLaunch = { file, args, options };
       const child = new cp.ChildProcess();
-      process.nextTick(() => child.emit("spawn"));
+      process.nextTick(() => {
+        child.emit("spawn");
+        child.emit("close", code);
+      });
       return child;
     };
   }, tmp);
@@ -367,11 +382,20 @@ try {
   fs.writeFileSync(chrome, "");
   await click("simplify:jobs");
   await p.getByText("After you submit").waitFor();
-  assert.deepEqual(await app.evaluate(() => globalThis.chromeLaunch), {
-    file: chrome,
-    args: [link],
-    options: { detached: true, stdio: "ignore" },
-  });
+  assert.deepEqual(
+    await app.evaluate(() => globalThis.chromeLaunch),
+    windows
+      ? {
+          file: chrome,
+          args: [link],
+          options: { detached: true, stdio: "ignore" },
+        }
+      : {
+          file: "/usr/bin/open",
+          args: ["-b", "com.google.Chrome", link],
+          options: { stdio: "ignore" },
+        },
+  );
   assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
   assert.equal(await p.locator("[name=channel]").inputValue(), link);
   await p.locator("[name=status]").selectOption("Interview");
