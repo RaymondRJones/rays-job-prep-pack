@@ -2,16 +2,16 @@
 
 A Windows and Mac desktop workspace for job applications, recruiter outreach and interview practice. Inspired by [Ray's Job Prep Package](https://github.com/RaymondRJones/rays-job-prep-package).
 
-## [Download v1.0.0-alpha.1](https://github.com/RaymondRJones/rays-prep-pack/releases/tag/v1.0.0-alpha.1)
+## [Download v1.0.0-alpha.1](https://github.com/RaymondRJones/rays-job-prep-pack/releases/tag/v1.0.0-alpha.1)
 
 This is the first public alpha. Back up existing data before upgrading.
 
-- **[Windows](https://github.com/RaymondRJones/rays-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Windows-x64.zip)** (64-bit)
-- **[Mac](https://github.com/RaymondRJones/rays-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
+- **[Windows](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Windows-x64.zip)** (64-bit)
+- **[Mac](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
 
-**Windows:** Extract the entire ZIP to a folder, then open **RayJobPrep.exe** in it. Keep the supporting files alongside it. The app has no publisher certificate yet, so Windows may warn you.
+**Windows:** Extract the entire ZIP to a folder, then open **RayJobPrep.exe** in it. Keep the supporting files alongside it. The app has no publisher certificate yet, so Windows may warn you. Verify the source and checksum before choosing **More info** and **Run anyway** if offered.
 
-**Mac:** Open the DMG and drag **RayJobPrep** to **Applications**. The app is not notarized by Apple yet, so macOS may block first launch. macOS may also ask to use your keychain, which holds the key that encrypts your data.
+**Mac:** Open the DMG and drag **RayJobPrep** to **Applications**. The app is not notarized by Apple yet, so macOS may block first launch. After verifying the download, see **System Settings > Privacy & Security > Open Anyway**. macOS may also ask to use your keychain, which holds the key that encrypts your data.
 
 Then choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
 

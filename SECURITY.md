@@ -1,6 +1,6 @@
 # Reporting a security issue
 
-Please [submit a private report on GitHub](https://github.com/RaymondRJones/rays-prep-pack/security/advisories/new). Keep sensitive details out of public issues and pull requests.
+Please [submit a private report on GitHub](https://github.com/RaymondRJones/rays-job-prep-pack/security/advisories/new). Keep sensitive details out of public issues and pull requests.
 
 Include your operating system and version, app version or commit, affected feature, expected behavior and observed impact. For agent issues, include the CLI name and version. Use invented job records and remove personal information from screenshots. Never attach a real workspace, resume, credentials or chat logs.
 
