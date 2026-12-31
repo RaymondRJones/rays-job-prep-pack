@@ -6,6 +6,16 @@ import { packager } from "@electron/packager";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 const dir = "app/vendor/";
 fs.mkdirSync(dir, { recursive: true });
+const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
+if (
+  process.env.GITHUB_REF_TYPE === "tag" &&
+  process.env.GITHUB_REF_NAME !== "v" + version
+)
+  throw Error("Release tag must match package.json");
+fs.writeFileSync(
+  dir + "version.js",
+  "export default " + JSON.stringify(version),
+);
 for (const [pkg, files] of Object.entries({
   "lucide-static": [],
   "@fontsource-variable/geist": ["files/geist-latin-wght-normal.woff2"],

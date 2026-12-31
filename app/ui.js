@@ -1,4 +1,5 @@
 import icons from "./vendor/icons.js";
+import version from "./vendor/version.js";
 import { validateBackup } from "./backup.js";
 import { marked } from "./vendor/marked.esm.js";
 import {
@@ -154,7 +155,7 @@ function render() {
     ? document.activeElement.dataset.do
     : "";
   $("aside").innerHTML =
-    `<div class="brand"><img src="icon.svg" alt="">RayJobPrep</div><small>Workspace</small>${nav.map(([name, i], j) => (j === 3 ? "<small>Preparation</small>" : "") + btn("nav:" + name, name, i, page === name ? "active" : "")).join("")}
+    `<div class="brand"><img src="icon.svg" alt=""><div>RayJobPrep<span class="version">v${esc(version)}</span></div></div><small>Workspace</small>${nav.map(([name, i], j) => (j === 3 ? "<small>Preparation</small>" : "") + btn("nav:" + name, name, i, page === name ? "active" : "")).join("")}
  <div class="spacer"></div>${btn("demo", demo() ? "Exit sample data" : "Try sample data", demo() ? "log-out" : "panels-top-left", "subtle")}
  ${btn("backup", "Local data", "database", "subtle")}
  <button data-do="config" class="model">${icon("cpu", 21)}<span>AI agent<b>${esc(agentName(state.config))}</b></span>${icon("chevrons-up-down", 15)}</button>`;

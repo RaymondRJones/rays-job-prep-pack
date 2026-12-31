@@ -2,14 +2,16 @@
 
 A Windows and Mac desktop workspace for job applications, recruiter outreach and interview practice. Inspired by [Ray's Job Prep Package](https://github.com/RaymondRJones/rays-job-prep-package).
 
-## Download
+## [Download v1.0.0-alpha.1](https://github.com/RaymondRJones/rays-prep-pack/releases/tag/v1.0.0-alpha.1)
 
-- **[Windows](https://github.com/RaymondRJones/rays-prep-pack/releases/latest/download/RayJobPrep-Windows-x64.zip)** (64-bit)
-- **[Mac](https://github.com/RaymondRJones/rays-prep-pack/releases/latest/download/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
+This is the first public alpha. Back up existing data before upgrading.
 
-**Windows:** Extract the entire ZIP to a folder, then open **RayJobPrep.exe** in it. Keep the supporting files alongside it. The app has no publisher certificate yet, so Windows may warn you. Choose **More info**, then **Run anyway**.
+- **[Windows](https://github.com/RaymondRJones/rays-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Windows-x64.zip)** (64-bit)
+- **[Mac](https://github.com/RaymondRJones/rays-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
 
-**Mac:** Open the DMG and drag **RayJobPrep** to **Applications**. The app is not notarized by Apple yet, so the first launch is blocked. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. macOS may also ask to use your keychain, which holds the key that encrypts your data.
+**Windows:** Extract the entire ZIP to a folder, then open **RayJobPrep.exe** in it. Keep the supporting files alongside it. The app has no publisher certificate yet, so Windows may warn you.
+
+**Mac:** Open the DMG and drag **RayJobPrep** to **Applications**. The app is not notarized by Apple yet, so macOS may block first launch. macOS may also ask to use your keychain, which holds the key that encrypts your data.
 
 Then choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
 
@@ -38,7 +40,7 @@ Select **Connect agent**, choose a configured agent, pick a model and click **Us
 
 New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request. RayJobPrep asks before sending a conversation to another provider on retry or sending the first message from a restored session. Canceling leaves your draft intact.
 
-RayJobPrep never stores or sends your passwords or tokens. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
+Your CLI handles authentication. RayJobPrep passes provider-specific authentication variables to that CLI. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 
 Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. Verify every suggestion before using it. The app does not send outreach, submit applications or access LinkedIn.
 
@@ -54,7 +56,7 @@ Opening a job link shares the URL with your browser. Each AI session sends the t
 
 ## Build from source
 
-Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. Pushing a version tag such as `v1.0.0` builds, tests and publishes both on GitHub.
+Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. A version tag matching the package version builds, tests and publishes both on GitHub. Tags with a prerelease suffix publish as prereleases.
 
 ### Signing a Windows build
 

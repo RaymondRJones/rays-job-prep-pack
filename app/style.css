@@ -79,6 +79,13 @@ footer,
 .brand img {
   width: 32px;
 }
+.version {
+  display: block;
+  margin-top: 2px;
+  font: 11px var(--mono);
+  letter-spacing: 0;
+  color: var(--green);
+}
 small {
   display: block;
   font-size: 11px;

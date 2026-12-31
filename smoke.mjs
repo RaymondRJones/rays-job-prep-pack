@@ -26,6 +26,11 @@ try {
   const page = browser.contexts()[0].pages()[0];
   await page.waitForSelector(".stats");
   assert.equal(await page.title(), "RayJobPrep");
+  const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  assert.equal(await page.locator(".version").innerText(), "v" + version);
+  assert.ok(
+    await page.locator(".brand img").evaluate((img) => img.naturalWidth > 0),
+  );
   await page.screenshot({ path: "dist/smoke.png" });
   console.log("Packaged app opens");
 } finally {
