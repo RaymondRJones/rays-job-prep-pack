@@ -12,7 +12,18 @@ const fs = require("node:fs"),
 const { status, ask } = require("./agents.cjs");
 const childProcess = require("node:child_process");
 
+const mac = process.platform === "darwin";
+
 async function openChrome(url) {
+  if (mac)
+    return new Promise((resolve) => {
+      childProcess
+        .spawn("/usr/bin/open", ["-b", "com.google.Chrome", url], {
+          stdio: "ignore",
+        })
+        .once("error", () => resolve("failed"))
+        .once("close", (code) => resolve(code === 0 || "missing"));
+    });
   const chrome = [
     process.env.LOCALAPPDATA,
     process.env.ProgramFiles,
@@ -45,7 +56,7 @@ const tasks = new Map();
 const { workspace, restore } = require("./storage.cjs");
 app.setName("RayJobPrep");
 // Data stays in the folder the app used before it was renamed.
-if (!app.commandLine.hasSwitch("user-data-dir"))
+if (!mac && !app.commandLine.hasSwitch("user-data-dir"))
   app.setPath("userData", path.join(app.getPath("appData"), "Ray Prep"));
 if (!app.requestSingleInstanceLock()) app.quit();
 else
@@ -57,7 +68,7 @@ else
     } catch {
       dialog.showErrorBox(
         "Storage unavailable",
-        "Windows encryption is unavailable. Your workspace has not been changed.",
+        "Encryption is unavailable on this computer. Your workspace has not been changed.",
       );
       app.quit();
       return;
@@ -74,13 +85,23 @@ else
       height: 880,
       minWidth: 990,
       minHeight: 680,
+      icon: path.join(__dirname, "icon.ico"),
       backgroundColor: "#07080a",
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         sandbox: true,
       },
     });
-    Menu.setApplicationMenu(null);
+    // On a Mac, copy, paste and quit shortcuts only work through the menu.
+    Menu.setApplicationMenu(
+      mac
+        ? Menu.buildFromTemplate([
+            { role: "appMenu" },
+            { role: "editMenu" },
+            { role: "windowMenu" },
+          ])
+        : null,
+    );
     app.on("second-instance", () => {
       win.restore();
       win.focus();

@@ -46,20 +46,25 @@ const icons = Object.fromEntries(
 );
 fs.writeFileSync(dir + "icons.js", "export default " + JSON.stringify(icons));
 if (process.argv.includes("--package")) {
+  const mac = process.platform === "darwin";
   const [out] = await packager({
     dir: ".",
     out: "dist",
     name: "RayJobPrep",
-    icon: "assets/icon.ico",
-    platform: "win32",
-    arch: "x64",
+    // Packager adds .ico or .icns to match the platform.
+    icon: "app/icon",
+    platform: mac ? "darwin" : "win32",
+    arch: mac ? "universal" : "x64",
+    appBundleId: "com.raysroadmap.rayjobprep",
+    appCategoryType: "public.app-category.productivity",
     overwrite: true,
     asar: true,
     ignore: /^\/(?!app(?:\/|$)|package\.json$)/,
     prune: false,
   });
   // Stop other programs from running their own code through the app.
-  await flipFuses(out + "/RayJobPrep.exe", {
+  const bundle = out + (mac ? "/RayJobPrep.app" : "/RayJobPrep.exe");
+  await flipFuses(bundle, {
     version: FuseVersion.V1,
     [FuseV1Options.RunAsNode]: false,
     [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
@@ -67,13 +72,27 @@ if (process.argv.includes("--package")) {
     [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
     [FuseV1Options.OnlyLoadAppFromAsar]: true,
   });
+  if (mac) {
+    // Apple silicon refuses to run unsigned code, so sign without a certificate.
+    execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+    execFileSync("codesign", ["--verify", "--deep", "--strict", bundle]);
+    fs.rmSync("dist/dmg", { recursive: true, force: true });
+    fs.mkdirSync("dist/dmg");
+    execFileSync("ditto", [bundle, "dist/dmg/RayJobPrep.app"]);
+    fs.symlinkSync("/Applications", "dist/dmg/Applications");
+    execFileSync("hdiutil", [
+      ...["create", "-volname", "RayJobPrep", "-srcfolder", "dist/dmg"],
+      ...["-ov", "-format", "UDZO", "dist/RayJobPrep-Mac.dmg"],
+    ]);
+  }
   // Git's tar cannot write ZIP files, so use the one that ships with Windows.
-  execFileSync(process.env.SystemRoot + "\\System32\\tar.exe", [
-    "-a",
-    "-cf",
-    "dist/RayJobPrep-Windows-x64.zip",
-    "-C",
-    out,
-    ".",
-  ]);
+  else
+    execFileSync(process.env.SystemRoot + "\\System32\\tar.exe", [
+      "-a",
+      "-cf",
+      "dist/RayJobPrep-Windows-x64.zip",
+      "-C",
+      out,
+      ".",
+    ]);
 }
