@@ -10,6 +10,15 @@ A Windows desktop workspace for job applications, recruiter outreach and intervi
 
 Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it, including in an application or outreach record you close early. Records with a web link show a button that opens it in your browser.
 
+## Apply with Simplify Copilot
+
+1. Install [Simplify Copilot](https://simplify.jobs/copilot) in Google Chrome, sign in and complete your Simplify profile.
+2. In **Applications**, add or edit a role. Choose **Saved** for a job you haven't applied to yet. Paste the full posting or application URL into **Job link**.
+3. Choose **Open in Chrome for Simplify**. If Chrome offers several profiles, choose the one with Copilot enabled. Follow the posting's Apply link if needed. On supported forms, use Copilot to autofill, check every answer and attachment, then submit in Chrome.
+4. Once the employer confirms submission, return to RayJobPrep, choose **Applied**, set the application date and save.
+
+Opening a link leaves the form open and does not save changes. RayJobPrep passes only the URL to Chrome. It cannot detect Copilot or confirm submission. If Chrome is installed outside the standard Windows locations, copy the link into Chrome manually. **Open** still uses your default browser.
+
 ## Connect an AI agent
 
 Tracking works without an agent. AI tools run one of these command-line agents, installed on your computer and signed in with your own account:
@@ -30,7 +39,7 @@ Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepar
 
 The desktop app stores records and conversation context in a plain-text `workspace.json` file in Electron's user data directory, `%APPDATA%\Ray Prep`. The folder keeps the app's earlier name so existing data still loads. Closing the app retains this data. A copy from before the last session is kept beside it and used if the main file is damaged. **Local data** exports a personal backup and restores a trusted backup after confirmation. Keep backups private. Deleting a record leaves copies in past sessions and exported backups.
 
-Records stay on this computer until you start an AI session. Each session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
+Opening a job link shares the URL with your browser. Each AI session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
 
 ## Build from source
 

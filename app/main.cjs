@@ -10,6 +10,37 @@ const {
 const fs = require("node:fs"),
   path = require("node:path");
 const { status, ask } = require("./agents.cjs");
+const childProcess = require("node:child_process");
+
+async function openChrome(url) {
+  const chrome = [
+    process.env.LOCALAPPDATA,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+  ]
+    .filter(Boolean)
+    .map((base) =>
+      path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
+    )
+    .find((file) => fs.existsSync(file));
+  if (!chrome) return "missing";
+  try {
+    // Let Chrome select its normal profile so installed extensions are available.
+    const child = childProcess.spawn(chrome, [url], {
+      detached: true,
+      stdio: "ignore",
+    });
+    return await new Promise((resolve) => {
+      child.once("error", () => resolve("failed"));
+      child.once("spawn", () => {
+        child.unref();
+        resolve(true);
+      });
+    });
+  } catch {
+    return "failed";
+  }
+}
 const tasks = new Map();
 const read = (file) => {
   try {
@@ -81,10 +112,14 @@ else
       if (filePath) fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
       return !!filePath;
     });
-    ipcMain.handle("open", (_, link) => {
+    ipcMain.handle("open", (_, link, browser) => {
       const url = URL.canParse(link) ? new URL(link) : null;
       if (!["https:", "http:"].includes(url?.protocol)) return false;
-      return shell.openExternal(url.href).then(() => true);
+      if (browser === "chrome") return openChrome(url.href);
+      return shell.openExternal(url.href).then(
+        () => true,
+        () => "failed",
+      );
     });
     ipcMain.handle("cancel", (_, id) => tasks.get(id)?.abort());
     ipcMain.handle("agents", status);

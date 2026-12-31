@@ -177,6 +177,46 @@ try {
   assert.equal(await p.locator(".remind").count(), 3);
   await click("nav:Applications");
   await p.locator("button.record").click();
+  // Route Chrome discovery to the test folder and intercept the launch.
+  await app.evaluate((_, root) => {
+    for (const key of ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"])
+      process.env[key] = root;
+    const cp = process.getBuiltinModule("child_process");
+    const spawn = cp.spawn;
+    cp.spawn = (file, args, options) => {
+      if (!file.endsWith("chrome.exe")) return spawn(file, args, options);
+      globalThis.chromeLaunch = { file, args, options };
+      const child = new cp.ChildProcess();
+      process.nextTick(() => child.emit("spawn"));
+      return child;
+    };
+  }, tmp);
+  await p.locator("[name=status]").selectOption("Saved");
+  await fill("channel", "javascript:alert(1)");
+  await click("simplify:jobs");
+  await p.getByText("Enter a full link").waitFor();
+  const link = "https://example.org/jobs/42?ref=ray&src=jobs#apply";
+  await fill("channel", link);
+  await click("simplify:jobs");
+  await p.getByText("Copy the job link").waitFor();
+  const chrome = path.join(
+    tmp,
+    "Google",
+    "Chrome",
+    "Application",
+    "chrome.exe",
+  );
+  fs.mkdirSync(path.dirname(chrome), { recursive: true });
+  fs.writeFileSync(chrome, "");
+  await click("simplify:jobs");
+  await p.getByText("After you submit").waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.chromeLaunch), {
+    file: chrome,
+    args: [link],
+    options: { detached: true, stdio: "ignore" },
+  });
+  assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
+  assert.equal(await p.locator("[name=channel]").inputValue(), link);
   await p.locator("[name=status]").selectOption("Interview");
   await submit();
   await click("nav:Overview");

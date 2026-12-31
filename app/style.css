@@ -710,6 +710,18 @@ dialog form > footer {
 .with label {
   flex: 1;
 }
+.simplify {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: -5px;
+}
+.simplify button {
+  flex: none;
+}
+.simplify p {
+  font-size: 12px;
+}
 ::file-selector-button {
   font: inherit;
   font-size: 13px;
@@ -735,6 +747,8 @@ output {
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: min(560px, 90vw);
   display: flex;
   align-items: center;
   gap: 16px;

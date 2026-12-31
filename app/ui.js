@@ -407,6 +407,9 @@ function edit(k, id) {
       ) +
       (jobs ? btn("open:jobs", "Open", "external-link") : "") +
       "</div>" +
+      (jobs
+        ? `<div class="simplify">${btn("simplify:jobs", "Open in Chrome for Simplify", "external-link")}<p>Autofill with Simplify Copilot, review and submit in Chrome. Then update the status and date here.</p></div>`
+        : "") +
       area(jobs ? "Job description and notes" : "Notes", "notes", x.notes) +
       '<div class="pair">' +
       field("Next step", "next", x.next) +
@@ -840,12 +843,25 @@ document.addEventListener("click", async (e) => {
       notice = "";
       render();
       break;
+    case "simplify":
     case "open": {
+      const chrome = op === "simplify";
       const value = id
         ? data[k].find((x) => x.id === id).channel
         : $("dialog [name=channel]").value;
-      if (!(await api.open(link(k, value) || value)))
-        toast("Enter a full link that starts with https://");
+      const result = await api.open(
+        link(k, value) || value,
+        chrome ? "chrome" : "default",
+      );
+      if (!result) toast("Enter a full link that starts with https://");
+      else if (result !== true)
+        toast(
+          chrome
+            ? "Couldn’t open Google Chrome. Copy the job link into the Chrome profile with Simplify Copilot."
+            : "Couldn’t open your browser. Copy the link into your browser.",
+        );
+      else if (chrome)
+        toast("After you submit, update the status and date here and save.");
       break;
     }
     case "discard":
