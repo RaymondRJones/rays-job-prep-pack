@@ -199,6 +199,7 @@ export function createViews(ui) {
             btn("write:" + x.id, "Draft with AI", "", "link"),
           )
     }
+    ${jobs ? block("What you sent", ui.sent.summary(x), ui.sent.button(x)) : ""}
     ${block(jobs ? "Job description and notes" : "Notes", x.notes ? `<div class="notes">${esc(x.notes)}</div>` : "")}
     ${jobs ? block("Contacts", people.map((p) => recordRow("people", p)).join("") || "<p>Nobody linked to this role yet.</p>", btn("contact:" + x.id, "Add contact", "", "link")) : block("Application", job ? recordRow("jobs", job) : "")}
     ${block(

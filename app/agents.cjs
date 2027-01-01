@@ -30,6 +30,71 @@ const parse = (text) => {
   }
 };
 const lines = (text) => text.split("\n").map(parse).filter(Boolean);
+// Output arrives in pieces. Calls back with each whole line.
+function eachLine(show) {
+  let partial = "";
+  return (chunk) => {
+    const whole = (partial + chunk).split("\n");
+    partial = whole.pop().slice(-8000000);
+    for (const line of whole) show(line);
+  };
+}
+// Tokens used, and what Claude estimates they cost at API prices.
+const count = (input, output, cost) => {
+  const [a, b, c] = [input, output, cost].map((v) => (v > 0 ? Number(v) : 0));
+  return a + b ? { input: a, output: b, cost: c } : undefined;
+};
+const sum = (list, ...names) =>
+  list.reduce((n, x) => n + names.reduce((m, k) => m + (+x?.[k] || 0), 0), 0);
+// Claude counts from the start of its process, over every model it used.
+function claudeUsage(e) {
+  const models = Object.values(e?.modelUsage ?? {});
+  return models.length
+    ? count(
+        sum(
+          models,
+          ...[
+            "inputTokens",
+            "cacheReadInputTokens",
+            "cacheCreationInputTokens",
+          ],
+        ),
+        sum(models, "outputTokens"),
+        sum(models, "costUSD"),
+      )
+    : count(
+        sum(
+          [e?.usage],
+          ...["input_tokens", "cache_read_input_tokens"],
+          "cache_creation_input_tokens",
+        ),
+        sum([e?.usage], "output_tokens"),
+        e?.total_cost_usd,
+      );
+}
+// Whether an agent failed because of its plan's limit, and when that resets.
+// Claude says so in an event. Codex writes its own local time in the message.
+function limitOf(message, events = []) {
+  const info = events.findLast(
+    (e) => e.rate_limit_info?.status === "rejected",
+  )?.rate_limit_info;
+  const reached =
+    /\b(usage|session|weekly|rate|request) limit|hit your .{0,40}limit|limit reached|\bquota\b|resource_exhausted|too many requests|\b429\b|overloaded|at capacity/i;
+  if (!info && !reached.test(message)) return undefined;
+  const [, date, time] =
+    /try again at (?:(\w{3} \d{1,2})\w\w, (?=\d{4}))?((?:\d{4} )?\d{1,2}:\d\d [AP]M)/i.exec(
+      message,
+    ) ?? [];
+  const at =
+    info?.resetsAt * 1000 ||
+    (time &&
+      // The seconds are left out, so wait for the next minute.
+      60000 +
+        Date.parse(
+          date ? `${date}, ${time}` : new Date().toDateString() + " " + time,
+        ));
+  return { resets: at > Date.now() ? at : 0 };
+}
 // The CLIs attach local files for "@path" before the model runs, even with tools
 // off, so send a lookalike character and swap it back in the reply.
 const disarm = (text) => text.replaceAll("@", "\uff20");
@@ -56,7 +121,10 @@ const providers = {
     ],
     answer: ({ out }) => {
       const r = lines(out).findLast((e) => e.type === "result");
-      return r?.is_error ? { error: r.result } : { text: r?.result };
+      return {
+        ...(r?.is_error ? { error: r.result } : { text: r?.result }),
+        usage: claudeUsage(r),
+      };
     },
     progress: (e, now) => {
       const { type, content_block: block, delta } = e.event ?? {},
@@ -115,9 +183,12 @@ const providers = {
     answer: ({ out }) => {
       const events = lines(out);
       const failed = events.find((e) => e.type === "turn.failed");
+      const used = events.findLast((e) => e.type === "turn.completed")?.usage;
+      const usage = count(used?.input_tokens, used?.output_tokens);
       return failed
         ? { error: failed.error?.message }
         : {
+            usage,
             text: events
               .filter((e) => e.item?.type === "agent_message" && e.item.text)
               .at(-1)?.item.text,
@@ -154,7 +225,11 @@ const providers = {
     ],
     answer: ({ out, err }) => {
       const r = parse(out) || parse(err);
-      return r?.error ? { error: r.error.message } : { text: r?.response };
+      const used = Object.values(r?.stats?.models ?? {}).map((m) => m.tokens);
+      return {
+        ...(r?.error ? { error: r.error.message } : { text: r?.response }),
+        usage: count(sum(used, "prompt"), sum(used, "candidates", "thoughts")),
+      };
     },
     // Gemini CLI has no status command, so look for a configured auth method.
     signedIn: async () => {
@@ -315,8 +390,8 @@ function run(
       timeout,
     );
     signal?.addEventListener("abort", abort);
-    let received = 0,
-      partial = "";
+    let received = 0;
+    const show = online && eachLine(online);
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8").on("data", (chunk) => {
         if (reason) return;
@@ -327,10 +402,7 @@ function run(
           );
         if (stream === child.stdout) out += chunk;
         else err += chunk;
-        if (!online || stream !== child.stdout) return;
-        const whole = (partial + chunk).split("\n");
-        partial = whole.pop();
-        for (const line of whole) online(line);
+        if (stream === child.stdout) show?.(chunk);
       });
     }
     child.stdin.on("error", () => {});
@@ -460,12 +532,14 @@ async function ask(config, messages, cwd, signal, web = false, send) {
     cleanup?.();
   });
   const answer = p.answer(result);
-  if (answer.text?.trim()) return rearm(answer.text);
-  throw Error(
+  const { usage } = answer;
+  if (answer.text?.trim()) return { text: rearm(answer.text), usage };
+  const message =
     answer.error ||
-      result.err.match(/^.*error.*$/im)?.[0].trim() ||
-      config.provider + " returned no answer.",
-  );
+    result.err.match(/^.*error.*$/im)?.[0].trim() ||
+    config.provider + " returned no answer.";
+  const limit = limitOf(message, lines(result.out));
+  throw Object.assign(Error(message), { usage, limit });
 }
 // Gemini names local project caches after the working directory. Only remove
 // fresh, app-namespaced entries. Do not follow junctions or touch prior data.
@@ -497,4 +571,8 @@ module.exports = {
   find,
   run,
   lines,
+  parse,
+  eachLine,
+  claudeUsage,
+  limitOf,
 };

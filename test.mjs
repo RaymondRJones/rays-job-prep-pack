@@ -35,8 +35,9 @@ if(marks.length){const at=require("path").join(${JSON.stringify(feed)},marks.at(
 for(let i=0;;){if(fs.existsSync(at+i)){fs.writeSync(1,fs.readFileSync(at+i));i++}
 else if(fs.existsSync(at+"end")){process.exitCode=+fs.readFileSync(at+"end","utf8");return}
 else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20)}}
-if(name==="claude")say({type:"result",is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
-if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
+if(name==="claude"&&input.includes("FAIL_TEST"))return say({type:"result",is_error:true,result:"Something broke"});
+if(name==="claude")say({type:"result",is_error:false,modelUsage:{m:{inputTokens:1200,outputTokens:300}},result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
+if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed",usage:{input_tokens:2000,cached_input_tokens:500,output_tokens:100}})}
 if(name==="gemini"){
 const path=require("path");
 const dir=path.join(${JSON.stringify(cache)},path.basename(process.cwd()));
@@ -1607,10 +1608,50 @@ Sources:
   await p.getByText(/role match(es are| is) ready/).waitFor();
   assert.ok(requests().length > asked);
   assert.equal(await p.locator('[data-do="filter:Queued"]').count(), 0);
-  // A failure stops the rest instead of using up the plan.
+  // A plan's limit pauses the queue. It is still there after a restart.
   await click("config");
   await pick("Gemini", "gemini-test");
   await click("nav:Applications");
+  await p.locator('[data-pick="all"]').click();
+  await click("compareAll");
+  await submit();
+  await p.getByText(/rest wait for your plan/).waitFor();
+  await click("nav:History");
+  {
+    const paused = () => p.locator(".notice", { hasText: "waiting" });
+    const text = await paused().innerText();
+    assert.match(text, /\d role match(es)? waiting\. Quota reached/);
+    const held = async () => (await stored()).prefs.waiting.ids.length;
+    const wait = await held();
+    assert.equal(
+      await p.locator("#rows em", { hasText: "Paused" }).count(),
+      wait,
+    );
+    await p.screenshot({ path: path.join(tmp, "paused.png") });
+    await app.close();
+    await launch();
+    await click("nav:History");
+    assert.equal(await paused().innerText(), text);
+    const before = requests().length;
+    // Continuing tries one, and waits again instead of trying them all.
+    await click("queue-go");
+    await p.getByText(/rest wait for your plan/).waitFor();
+    assert.equal(requests().length, before + 1);
+    assert.equal(await held(), wait);
+    await click("queue-clear");
+    assert.equal(await paused().count(), 0);
+    assert.equal(await held(), 0);
+  }
+  // Any other failure stops the rest.
+  await click("config");
+  await pick("Claude Code", "claude-sonnet-5-5");
+  await click("nav:Applications");
+  for (const n of [2, 3]) {
+    await row(n).click();
+    await p.locator('#pane [data-do^="edit:"]').click();
+    await fill("notes", "Needs Go. FAIL_TEST");
+    await submit();
+  }
   await p.locator('[data-pick="all"]').click();
   await click("compareAll");
   await submit();
@@ -1619,8 +1660,6 @@ Sources:
   assert.ok(
     (await p.getByText("Not started, because the session before").count()) > 0,
   );
-  await click("config");
-  await pick("Claude Code", "claude-sonnet-5-5");
   // Due steps are announced once a day, only behind other windows, by count.
   await app.evaluate(({ ipcMain }) => {
     globalThis.notes = [];
