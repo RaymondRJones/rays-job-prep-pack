@@ -29,7 +29,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm audit --audit-level=moderate
-      - run: npm test
+      - run: node .github/run-tests.mjs
       - run: npm run package
       - run: node smoke.mjs "${{ matrix.app }}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
