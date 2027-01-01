@@ -68,13 +68,12 @@ No server is involved. Both stop when RayJobPrep is closed.
 - Due next steps are checked every minute and announced once a day.
 - Role matches for up to 25 roles run one after another.
 
-Small next steps that also need no backend: run resume checks for several roles the same way, suggest follow-ups for quiet applications each morning, and export a follow-up as a calendar file.
+Small next steps that also need no backend: run resume checks for several roles the same way and export a follow-up as a calendar file.
 
 ## Later, needs a backend or new access
 
 | Idea                              | What it needs                                                                   |
 | --------------------------------- | ------------------------------------------------------------------------------- |
-| Automatic job discovery           | Scheduled searches. Simplify matches and **Find roles** already work when asked |
 | Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary           |
 | Contact lookup                    | A contact data provider, with consent and cost questions                        |
 | Sending messages                  | Email sign-in and an approval step for each message                             |
@@ -82,7 +81,6 @@ Small next steps that also need no backend: run resume checks for several roles 
 | Calendar and interview times      | Calendar sign-in, or an interview time field with file export                   |
 | Reminders while the app is closed | A start-with-Windows option, or a server                                        |
 | AI work while the app is closed   | A server with its own AI access, or a system service                            |
-| Resume versions per application   | Named versions. The resume text saved with each application is already kept     |
 
 ## Phone access, next steps
 
