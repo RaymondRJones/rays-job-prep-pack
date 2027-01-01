@@ -166,10 +166,18 @@ function terminal(file, args, signal, done) {
         ],
         { env, windowsHide: true, windowsVerbatimArguments: true },
       )
-    : spawn("/usr/bin/script", ["-q", "/dev/null", file, ...args], {
-        env,
-        detached: true,
-      });
+    : // "script" cannot read from the sockets Node uses for input, so a shell
+      // gives it a pipe that stays open. Everything ends together.
+      spawn(
+        "/bin/sh",
+        [
+          "-c",
+          'sleep 300 | { /usr/bin/script -q /dev/null "$0" "$@"; kill 0; }',
+          file,
+          ...args,
+        ],
+        { env, detached: true },
+      );
   return new Promise((resolve, reject) => {
     const stop = () => {
       if (windows)
