@@ -524,7 +524,10 @@ function planLeft(name) {
   if (!file) return Promise.resolve(null);
   return new Promise((resolve) => {
     const { child, stop } = launch(file, plan.args, path.dirname(file));
+    let over = false;
     const finish = (list) => {
+      if (over) return;
+      over = true;
       clearTimeout(timer);
       stop();
       const good = list?.filter((x) => Number.isFinite(x.used)) ?? [];
