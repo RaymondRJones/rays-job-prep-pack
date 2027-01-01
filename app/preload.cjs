@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld("api", {
       "applyFill",
       "saveResume",
       "loadResume",
+      "saveShots",
+      "loadShots",
       "simplifyStatus",
       "simplifyConnect",
       "simplify",
