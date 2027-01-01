@@ -955,3 +955,19 @@ textarea.report {
   display: block;
   overflow-x: auto;
 }
+.usage {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.usage th,
+.usage td {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.usage :is(th, td):nth-child(n + 3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

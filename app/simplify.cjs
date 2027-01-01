@@ -4,7 +4,14 @@
 const fs = require("node:fs"),
   path = require("node:path");
 const { spawn } = require("node:child_process");
-const { environment, find, run, lines } = require("./agents.cjs");
+const {
+  claudeUsage,
+  environment,
+  find,
+  limitOf,
+  lines,
+  run,
+} = require("./agents.cjs");
 
 const server = "https://mcp.simplify.jobs/mcp";
 const tool = (name) => "mcp__simplify__" + name;
@@ -152,6 +159,10 @@ async function status() {
 // Claude Code only signs in from a real terminal. Windows opens a small window
 // for it, and "script" gives it one without a window on a Mac. The window can
 // stay open after signing in, so this ends as soon as "done" says so.
+// On a Mac, "script" refuses the sockets Node uses for input, and would pass on
+// the end of an empty one, so bash gives it a pipe that stays open and silent.
+const quiet =
+  '/usr/bin/script -q /dev/null "$@" < <(exec /bin/sleep 330 2>/dev/null)';
 function terminal(file, args, signal, done) {
   if ([file, ...args].some((a) => /["%\r\n]/.test(a)))
     throw Error("Invalid CLI path.");
@@ -166,7 +177,7 @@ function terminal(file, args, signal, done) {
         ],
         { env, windowsHide: true, windowsVerbatimArguments: true },
       )
-    : spawn("/usr/bin/script", ["-q", "/dev/null", file, ...args], {
+    : spawn("/bin/bash", ["-c", quiet, "sign-in", file, ...args], {
         env,
         detached: true,
       });
@@ -210,6 +221,8 @@ function terminal(file, args, signal, done) {
       open = false;
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
+      // The silent pipe outlives a sign-in that ends by itself.
+      if (!windows) stop();
       if (signal?.aborted) reject(Error("Stopped"));
       else resolve();
     });
@@ -266,20 +279,21 @@ async function ask(step, input, config, cwd, signal) {
     { input: ask(input), cwd, signal, timeout: 600000 },
   ).catch((e) => ({ out: "", err: "", stopped: e.message }));
   const events = lines(result.out);
-  const fail = (message) => ({ error: message });
+  const end = events.find((e) => e.type === "result"),
+    usage = claudeUsage(end);
+  const fail = (error) => ({ error, usage, limit: limitOf(error, events) });
   if (result.stopped) return fail(result.stopped);
   const link = events.find((e) => e.subtype === "init")?.mcp_servers?.[0];
   if (link && !["connected", "pending"].includes(link.status))
     return fail("Sign in to Simplify again, then retry.");
-  const end = events.find((e) => e.type === "result");
   if (!end || end.is_error)
     return fail(
       text(end?.result) || text(result.err) || "Claude Code gave no answer.",
     );
-  if (step === "details") return { description: described(events) };
+  if (step === "details") return { description: described(events), usage };
   const reply = json(end.result);
   if (!reply)
     return fail(text(end.result) || "Simplify's answer could not be read.");
-  return { list: shape[step](reply) };
+  return { list: shape[step](reply), usage };
 }
 module.exports = { status, connect, ask };

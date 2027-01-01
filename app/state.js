@@ -79,6 +79,9 @@ export const unseen = new Set();
 export const running = new Map();
 // Sessions started together wait here and run one at a time.
 export let queue = [];
+// Why the queue is not moving: what to say, when the plan's limit resets and
+// whether to continue by itself then. Null while it runs.
+export let paused = null;
 export const demo = () => data !== state.real;
 export const prefs = () => (demo() ? samplePrefs : state.prefs);
 export function keepPref(name, value) {
@@ -129,6 +132,7 @@ export function set(next) {
     resumeFile = resumeFile,
     newFile = newFile,
     queue = queue,
+    paused = paused,
     notice = notice,
     limit = limit,
     lastPick = lastPick,

@@ -7,6 +7,8 @@ import {
   suggestPrompt,
   useSuggestions,
 } from "./answers.js";
+import { followUp } from "./records.js";
+import { keepSent } from "./sent.js";
 
 const blocked = {
   signin:
@@ -84,7 +86,8 @@ export function createApply(ui) {
   // Each view replaces the last one without ending the run.
   async function begin(job) {
     const id = ++run;
-    current = { job, data: getData() };
+    // Answers by page, since a long form can ask the same thing twice.
+    current = { job, data: getData(), page: 0, answers: new Map() };
     if (!(await api.applyInstalled())) {
       if (id === run) setup();
       return;
@@ -112,12 +115,12 @@ export function createApply(ui) {
     }));
     if (live(id)) await show(r);
     // The employer has it even if this dialog was closed while it was sent.
-    else if (r.submitted) finish(job, data);
+    else if (r.submitted) finish(job, data, true);
   }
   async function show(r) {
     const { job, data } = current;
     if (r.error) return stop(r.error, true);
-    if (r.submitted) return finish(job, data);
+    if (r.submitted) return finish(job, data, true);
     if (r.filled) {
       askLater(job, data);
       const left = rest;
@@ -136,6 +139,7 @@ export function createApply(ui) {
         !["signin", "noform"].includes(r.blocked),
       );
     const id = run;
+    if (r.next) current.page++;
     const fields = combine(r.fields, (data.answers ??= []), job);
     if (!r.problems && data.autoSubmit && approved(fields))
       return send(fields, {}, true);
@@ -155,8 +159,9 @@ export function createApply(ui) {
           suggestPrompt(questions, data.answers, job, data),
         )
         .catch(() => ({ error: true }));
+      ui.count("Application answers", config.provider, reply);
       if (!live(id)) return;
-      if (reply.error || !useSuggestions(fields, reply))
+      if (reply.error || !useSuggestions(fields, reply.text))
         note = "Your AI agent could not draft answers this time.";
     } else if (questions.length)
       note = "Connect an AI agent to get suggested answers.";
@@ -245,7 +250,31 @@ export function createApply(ui) {
     save();
     return send(fields, files, submit);
   }
+  const from = {
+    "Needs you": "You",
+    Optional: "You",
+    Suggested: "Suggested by AI",
+  };
   function send(fields, files, submit) {
+    const { job, data, page, answers } = current,
+      record = data.jobs.find((j) => j.id === job.id);
+    for (const f of fields) {
+      const answer = files[f.key]?.name ?? f.value,
+        key = page + f.key;
+      if (!answer || f.type === "password") answers.delete(key);
+      // Approved once already, so it still comes from where it did then.
+      else if (answers.get(key)?.answer !== answer)
+        answers.set(key, {
+          ...{ question: f.label, answer, source: from[f.source] ?? f.source },
+        });
+    }
+    if (record) {
+      keepSent(record, {
+        answers: [...answers.values()],
+        resume: data.resume ?? "",
+      });
+      save();
+    }
     return go(() =>
       api.applyFill(
         Object.fromEntries(
@@ -280,10 +309,11 @@ export function createApply(ui) {
       "Continue",
     );
   }
-  function finish(job, data) {
+  function finish(job, data, confirmed) {
     const record = data.jobs.find((j) => j.id === job.id);
     if (record?.status === "Saved")
-      update(record, { status: "Applied", date: day() });
+      update(record, { status: "Applied", date: day(), ...followUp(record) });
+    if (confirmed && record?.sent) record.sent.confirmed = true;
     const mine = current?.job === job,
       left = rest;
     if (mine) {

@@ -40,6 +40,7 @@ export function createHub(ui) {
       .simplify(step, input, ui.config(), id)
       .catch((e) => ({ error: e.message }));
     busy = null;
+    ui.count("Reading Simplify", "Claude Code", r);
     if (r.error && r.error !== "Stopped") {
       problemText = r.error;
       if (/sign in/i.test(r.error)) link = "signin";

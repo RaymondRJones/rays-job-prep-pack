@@ -43,6 +43,7 @@ import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
 import { createRuns } from "./runs.js";
+import { createSent } from "./sent.js";
 import { createSettings } from "./settings.js";
 import {
   commit,
@@ -71,6 +72,7 @@ import { createSubmitted } from "./submitted.js";
 import { createSuggestions } from "./suggestions.js";
 import { createTools } from "./tools.js";
 import { createUpdates } from "./updates.js";
+import { createUsage } from "./usage.js";
 import version from "./vendor/version.js";
 dialog.onclose = () => {
   // Show or clear the "Unsaved edits" mark left by a closed editor.
@@ -84,7 +86,10 @@ dialog.onclose = () => {
   if (draft && Object.keys(drafts()).some((name) => name.startsWith(draft)))
     notify("Draft kept. Open it again to finish or discard it.");
 };
+const usage = createUsage({ esc, modal, save, prefs: () => state.prefs });
+const sent = createSent({ esc, btn, ago, modal, data: () => data });
 const product = createViews({
+  sent,
   esc,
   icon,
   btn,
@@ -142,8 +147,11 @@ const applying = createApply({
   getData: () => data,
   getConfig: () => state.config,
   update,
+  count: usage.count,
 });
 const assist = createAssist({
+  count: usage.count,
+  local: () => state.prefs,
   esc,
   icon,
   btn,
@@ -162,6 +170,7 @@ const assist = createAssist({
   asked: (id) => asked(id),
 });
 const hub = createHub({
+  count: usage.count,
   assist,
   esc,
   icon,
@@ -193,7 +202,7 @@ document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.job) hub.pick(el.dataset.job, el.checked);
 });
-const { nextStep, configure } = createAgent();
+const { nextStep, configure } = createAgent(usage);
 const { drawSheets, paper, linkedinHelp, upload, keepFile, openLinkedin } =
   createDocuments({ product });
 const { profileFields, unsavedProfile, profile, profileState } = createProfile({
@@ -214,6 +223,7 @@ const { generate, openSession } = createRuns({
   configure,
   progress,
   redraw,
+  usage,
 });
 createSuggestions({ product });
 const stories = createStories({ configure, generate });
@@ -284,12 +294,20 @@ const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
 on(assist.actions);
+on(sent.actions);
+on(usage.actions);
 on(rates.actions);
 on({
   update: (k) => updates.act(k),
   report: (k) => report.act(k, session),
 });
 notices.push(() => (page === "Overview" ? updates.notice() : ""));
+notices.push(() => {
+  const n = page === "Overview" && assist.waiting().length;
+  return n
+    ? `<div class="notice">${n === 1 ? "1 application is" : n + " applications are"} waiting to be filled in.${btn("nav:Apply", "Open Apply")}</div>`
+    : "";
+});
 Object.assign(pages, {
   Overview: overview,
   Apply: hub.page,

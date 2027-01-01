@@ -209,6 +209,15 @@ try {
     ["Saved", "Applied"],
   );
 
+  assert.equal(acme.next, "Follow up");
+  assert.equal(acme.sent.confirmed, true);
+  const given = Object.fromEntries(
+    acme.sent.answers.map((a) => [a.question, [a.answer, a.source]]),
+  );
+  assert.deepEqual(given["Years of Python"], ["4+", "You"]);
+  assert.equal(given.City[0], "Springfield, IL");
+  assert.equal(given["Resume/CV"][0], "Ray_resume.pdf");
+
   // With every answer approved before, the next one needs no review.
   extension();
   await add("Globex");
