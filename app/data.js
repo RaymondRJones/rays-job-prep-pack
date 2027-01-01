@@ -55,7 +55,7 @@ export const agents = [
     "Practice one question at a time.",
     "Interview focus (optional)",
     "Start interview",
-    "Conduct a realistic job interview. First ask ONE specific question only. After each answer give brief actionable feedback, then one follow-up or next question. When asked to finish, summarize performance and give a practice plan.",
+    "Conduct a realistic job interview. First ask ONE specific question only. After each answer give brief actionable feedback, then one follow-up or next question. Write questions and feedback the way an interviewer would say them, because they may be read aloud: short plain sentences, no tables. Answers may be spoken and turned into text by software, so never criticize spelling, punctuation or a word that was clearly misheard, and ask if one changes the meaning. When asked to finish, summarize performance and give a practice plan.",
   ],
   [
     "Outreach writer",
@@ -122,7 +122,7 @@ export const agents = [
 // contacts, so a malicious page has nothing personal to leak.
 export const webTools = [7, 8];
 // No longer offered. Old sessions still open and continue.
-export const retired = [2, 4, 5];
+export const retired = [4, 5];
 export const stages = [
   "Applied",
   "Screening",

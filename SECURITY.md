@@ -16,4 +16,6 @@ A search runs your AI agent with read-only Simplify tools for jobs and job prefe
 
 Messages are end-to-end encrypted, but the phone page comes from the relay, so phones have to trust whoever runs it. See [how the relay stays private](relay/README.md#how-it-stays-private).
 
+The app's own page may copy text and use the microphone, and nothing else: the camera, the screen and every other permission are refused. Sound stays in memory. The speech model comes from a fixed revision on Hugging Face, every file must match a SHA-256 hash in the app each time it is loaded, and it runs as WebAssembly in a worker.
+
 Agent tools are restricted by CLI settings. Each CLI runs under your user account and can access its own settings, authentication and logs. Use trusted installations and review the selected provider before starting or continuing a session.
