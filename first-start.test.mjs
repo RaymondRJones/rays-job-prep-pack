@@ -63,10 +63,18 @@ ${running}`,
     }
     await wait(20);
   }
-  powershell(
-    `Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -like '*${path.basename(tmp)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
-  );
-  await wait(500);
+  // Ends every copy and says which ones it found.
+  const stop = () =>
+    powershell(
+      `Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -like '*${path.basename(tmp)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }`,
+    ).trim();
+  // A busy computer takes a while to let go of the profile, and until then the
+  // app cannot open again.
+  const gone = Date.now() + 30000;
+  while (stop() || fs.existsSync(path.join(tmp, "lockfile"))) {
+    assert.ok(Date.now() < gone, "The crashed app is still running.");
+    await wait(200);
+  }
   const app = await _electron.launch({ args });
   try {
     const p = await app.firstWindow();

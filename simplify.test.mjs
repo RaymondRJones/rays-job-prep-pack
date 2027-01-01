@@ -99,7 +99,7 @@ for (const name of ["claude", "codex"])
   );
 const calls = () =>
   fs.existsSync(log)
-    ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
+    ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map(JSON.parse)
     : [];
 
 const errors = [];
@@ -361,7 +361,10 @@ try {
     ],
   );
   assert.deepEqual(sent.agreed, ["Interview rules"]);
-  assert.ok(sent.steps.includes("Opened jobs.example.com"));
+  assert.ok(
+    sent.steps.includes("Opened jobs.example.com"),
+    sent.steps.join(", "),
+  );
   assert.ok(sent.steps.includes("Filling in the form"));
   assert.ok(sent.steps.includes("Used Chrome: Browser 1 (Windows)"));
   // The form right before Submit and the page after it, encrypted.

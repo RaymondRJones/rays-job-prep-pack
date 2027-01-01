@@ -60,7 +60,7 @@ fs.writeFileSync(
 );
 const logged = () =>
   fs.existsSync(log)
-    ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
+    ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map(JSON.parse)
     : [];
 const calls = () => logged().map((x) => x.input);
 const tools = () => logged().map((x) => x.tools);
