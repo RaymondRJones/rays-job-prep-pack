@@ -35,4 +35,6 @@ A follow-up is set for a week after an application is sent, unless the role alre
 
 ## Interrupted applications
 
+The computer stays awake while an AI tool works, though the screen may turn off. Closing a laptop's lid still puts it to sleep. Quitting RayJobPrep stops its AI tools.
+
 Jobs waiting to be filled in are remembered. If RayJobPrep closes, or your Claude plan reaches its limit, **Apply** offers **Continue** and nothing starts until you choose it. A form that was open starts over. One that may already have been sent is never filled in again. **Overview** asks whether it went through instead.

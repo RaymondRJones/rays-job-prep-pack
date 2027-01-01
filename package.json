@@ -5,7 +5,7 @@
   "main": "app/main.cjs",
   "phoneRelay": "https://phone.raymondjones.dev",
   "scripts": {
-    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs && node boards.test.mjs && node updates.test.mjs && node rates.test.mjs && node stories.test.mjs && node resumes.test.mjs && node schedules.test.mjs && node phone.test.mjs && node voice.test.mjs",
+    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs && node boards.test.mjs && node updates.test.mjs && node rates.test.mjs && node stories.test.mjs && node resumes.test.mjs && node schedules.test.mjs && node phone.test.mjs && node voice.test.mjs && node quit.test.mjs",
     "start": "node build.mjs && electron .",
     "package": "node build.mjs --package",
     "package:signed": "node build.mjs --package --sign"
