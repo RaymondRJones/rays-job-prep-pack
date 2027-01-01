@@ -264,9 +264,19 @@ try {
   assert.match(await p.locator("dialog").innerText(), /one after another/);
   assert.equal(sent.length, before);
   extension();
+  // Each step can pass too quickly to wait for, so note them as they appear.
+  await p.evaluate(() => {
+    window.steps = new Set();
+    new MutationObserver(() => {
+      const [step] =
+        document.querySelector("dialog").textContent.match(/Role \d of 2/) ?? [];
+      if (step) window.steps.add(step);
+    }).observe(document.querySelector("dialog"), {
+      childList: true,
+      subtree: true,
+    });
+  });
   await p.locator("dialog .primary").click();
-  await p.getByText("Role 1 of 2").waitFor();
-  await p.getByText("Role 2 of 2").waitFor();
   await p.getByText("No jobs waiting").waitFor();
   assert.deepEqual(
     sent
@@ -275,6 +285,10 @@ try {
       .sort(),
     ["Hooli", "Stark"],
   );
+  assert.deepEqual(await p.evaluate(() => [...window.steps]), [
+    "Role 1 of 2",
+    "Role 2 of 2",
+  ]);
   await click("nav:Profile");
   await click("answers");
   await p.getByText("Acme only").first().waitFor();
