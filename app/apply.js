@@ -4,6 +4,7 @@ import {
   combine,
   open,
   remember,
+  repeated,
   suggestPrompt,
   useSuggestions,
 } from "./answers.js";
@@ -89,7 +90,15 @@ export function createApply(ui) {
       if (id === run) setup();
       return;
     }
-    if (id === run) await go(() => api.applyStart(job.url));
+    if (id === run) await start();
+  }
+  function start() {
+    const mine = current;
+    return go(async () => {
+      const r = await api.applyStart(mine.job.url);
+      mine.started = !r.error;
+      return r;
+    });
   }
   function setup() {
     view(
@@ -97,7 +106,7 @@ export function createApply(ui) {
       "<p>RayJobPrep applies in its own Chrome profile, separate from your everyday one. Add Simplify Copilot and sign in there once. Chrome remembers it.</p>" +
         btn("applySetup", "Open setup in Chrome", "external-link") +
         "<p>You can also continue without Simplify. RayJobPrep then fills in your saved and approved answers only.</p>",
-      () => go(() => api.applyStart(current.job.url)),
+      start,
       "Start application",
     );
   }
@@ -110,10 +119,19 @@ export function createApply(ui) {
     const r = await step().catch(() => ({
       error: "Chrome stopped responding.",
     }));
-    if (live(id)) await show(r);
+    if (live(id)) return show(r);
     // The employer has it even if this dialog was closed while it was sent.
-    else if (r.submitted) finish(job, data);
+    if (r.submitted) finish(job, data);
+    else if (r.filled || (r.blocked && !unsent(r))) {
+      askLater(job, data);
+      toast(
+        "Check Chrome for " + job.company + ", then answer Did you submit?",
+      );
+    }
   }
+  // Nothing has gone to the employer yet.
+  const unsent = (r) =>
+    !!(r.error || r.fields || ["signin", "noform"].includes(r.blocked));
   async function show(r) {
     const { job, data } = current;
     if (r.error) return stop(r.error, true);
@@ -129,14 +147,14 @@ export function createApply(ui) {
       );
       return next();
     }
-    if (r.blocked)
-      return stop(
-        blocked[r.blocked],
-        ["signin", "noform"].includes(r.blocked),
-        !["signin", "noform"].includes(r.blocked),
-      );
+    if (r.blocked) return stop(blocked[r.blocked], unsent(r), !unsent(r));
     const id = run;
-    const fields = combine(r.fields, (data.answers ??= []), job);
+    const fields = combine(
+      r.fields,
+      (data.answers ??= []),
+      job,
+      r.problems ? current.given : {},
+    );
     if (!r.problems && data.autoSubmit && approved(fields))
       return send(fields, {}, true);
     const config = ui.getConfig();
@@ -189,6 +207,7 @@ export function createApply(ui) {
     const order = [
       "Needs you",
       "Suggested",
+      "Your answer",
       "On the form",
       "Attached",
       "Saved",
@@ -240,21 +259,32 @@ export function createApply(ui) {
     data.autoSubmit = form.elements.auto.checked;
     if (form.elements.remember.checked)
       for (const f of fields)
-        if (f.type !== "file" && f.value)
+        if (f.type !== "file" && f.value && !repeated(fields, f))
           remember(data.answers, f, job, f.value);
     save();
     return send(fields, files, submit);
   }
   function send(fields, files, submit) {
-    return go(() =>
-      api.applyFill(
-        Object.fromEntries(
-          fields.filter((f) => f.type !== "file").map((f) => [f.key, f.value]),
-        ),
-        files,
-        submit,
-      ),
+    const { job, data } = current;
+    const record = data.jobs.find((j) => j.id === job.id);
+    const asked = record?.opened;
+    const given = Object.fromEntries(
+      fields.filter((f) => f.type !== "file").map((f) => [f.key, f.value]),
     );
+    current.given = given;
+    // Noted before it goes out. Closing this dialog, or the app, must not make
+    // it look as if nothing was sent.
+    if (submit) askLater(job, data);
+    return go(async () => {
+      const r = await api.applyFill(given, files, submit);
+      // The form came back, so the employer does not have it yet.
+      if (submit && unsent(r) && !asked && record?.status === "Saved") {
+        record.opened = "";
+        save();
+        render();
+      }
+      return r;
+    });
   }
   // It may have been sent, so Overview asks until there is an answer.
   function askLater(job, data) {
@@ -276,7 +306,9 @@ export function createApply(ui) {
           "external-link",
           "link",
         ),
-      again ? () => go(() => api.applyResume()) : undefined,
+      again
+        ? () => (current.started ? go(() => api.applyResume()) : start())
+        : undefined,
       "Continue",
     );
   }

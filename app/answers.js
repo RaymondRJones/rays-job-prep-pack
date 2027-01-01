@@ -27,6 +27,8 @@ export const find = (answers, field, job) =>
       norm(a.company) === norm(scope(field, job)) &&
       (!field.options || !a.answer || field.options.includes(a.answer)),
   );
+// Alpha 2 could save a password as an answer. No AI agent gets it.
+export const shareable = (a) => !/password/i.test(a.question);
 export function remember(answers, field, job, answer) {
   const company = scope(field, job);
   const old = answers.find(
@@ -37,15 +39,29 @@ export function remember(answers, field, job, answer) {
   if (old) old.answer = answer;
   else answers.push({ question: field.label, answer, company });
 }
-// Combine the form, saved answers and the source of each value.
-export const combine = (fields, answers, job) =>
+// A label used twice, such as "Company" in a work history, has a different
+// answer each time, so its answers are neither saved nor reused.
+export const repeated = (fields, field) =>
+  fields.filter((f) => norm(f.label) === norm(field.label)).length > 1;
+// Combine the form, saved answers and the source of each value. "given" holds
+// what was just approved, by field, when the form comes back with problems.
+export const combine = (fields, answers, job, given = {}) =>
   fields.map((f) => {
     if (f.type === "file")
       return { ...f, source: f.value ? "Attached" : "Needs you" };
-    const saved = find(answers, f, job);
+    const saved = repeated(fields, f) ? undefined : find(answers, f, job);
+    const mine = Object.hasOwn(given, f.key) ? given[f.key] : undefined;
+    const empty = f.required ? "Needs you" : "Optional";
+    if (mine === "") return { ...f, value: "", source: empty };
+    if (mine && (!f.options || f.options.includes(mine)))
+      return {
+        ...f,
+        value: mine,
+        source: mine === saved?.answer ? "Saved" : "Your answer",
+      };
     if (saved?.answer) return { ...f, value: saved.answer, source: "Saved" };
     if (f.value) return { ...f, source: "On the form" };
-    return { ...f, source: f.required ? "Needs you" : "Optional" };
+    return { ...f, source: empty };
   });
 // Every value must already be approved before the app may submit by itself.
 export const approved = (fields) =>
@@ -85,7 +101,10 @@ export function suggestPrompt(fields, answers, job, data) {
           : [],
         earlierAnswers: answers
           .filter(
-            (a) => !contact.test(a.question) && !personal.test(a.question),
+            (a) =>
+              !contact.test(a.question) &&
+              !personal.test(a.question) &&
+              shareable(a),
           )
           .map(({ question, answer, company }) => ({
             question,

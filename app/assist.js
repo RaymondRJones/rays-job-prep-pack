@@ -2,7 +2,7 @@
 // and the review of every answer before anything is sent. assist.cjs does the work.
 import { day, standing } from "./data.js";
 import { logged, onSimplify, update } from "./records.js";
-import { remember } from "./answers.js";
+import { remember, shareable } from "./answers.js";
 
 const steps = {
   signin: "The employer's site needs you to sign in or create an account.",
@@ -66,8 +66,9 @@ export function createAssist(ui) {
       savedAnswers: (data.answers ?? [])
         .filter(
           (a) =>
-            !a.company ||
-            a.company.toLowerCase() === job.company.trim().toLowerCase(),
+            shareable(a) &&
+            (!a.company ||
+              a.company.toLowerCase() === job.company.trim().toLowerCase()),
         )
         .map(({ question, answer }) => ({ question, answer })),
       resume: data.resume ?? "",
