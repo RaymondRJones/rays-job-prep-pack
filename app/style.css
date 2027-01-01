@@ -2039,3 +2039,18 @@ output .act {
   gap: 6px;
   margin-bottom: 24px;
 }
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.days legend {
+  margin-bottom: 6px;
+}
+.soon-note {
+  display: block;
+  color: var(--amber);
+}

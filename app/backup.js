@@ -229,6 +229,7 @@ function session(s) {
     "usage",
     "next",
     "resume",
+    "schedule",
   ]);
   check(text(s.next ?? ""));
   if (s.usage !== undefined) {
@@ -236,7 +237,7 @@ function session(s) {
     fields(s.usage, names);
     check(names.every((k) => Number.isFinite(s.usage[k]) && s.usage[k] >= 0));
   }
-  for (const id of [s.job, s.person, s.story, s.resume])
+  for (const id of [s.job, s.person, s.story, s.resume, s.schedule])
     check(id === undefined || uuid.test(id));
   if (s.decisions !== undefined) {
     check(object(s.decisions));

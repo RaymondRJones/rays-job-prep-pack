@@ -55,6 +55,7 @@ import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
 import { createResumes } from "./resumes.js";
 import { createRuns } from "./runs.js";
+import { createSchedules } from "./schedules.js";
 import { createSent } from "./sent.js";
 import { createSettings } from "./settings.js";
 import {
@@ -269,7 +270,7 @@ const { activityTabs, sessionAgent, sessionRow, sessions, historyPage } =
 const { tracker, typed, drawPane, show, closePane, tabs, rows, redraw } =
   createList({ activityTabs, product, sessions });
 const { alertAway } = createReminders();
-const { generate, openSession } = createRuns({
+const { enqueue, generate, openSession } = createRuns({
   alertAway,
   configure,
   progress,
@@ -285,6 +286,7 @@ createSuggestions({
 });
 const stories = createStories({ configure, generate });
 const resumes = createResumes();
+const schedules = createSchedules({ enqueue });
 const { markdown, conversation, enhance } = createConversation({
   configure,
   generate,
@@ -379,6 +381,7 @@ Object.assign(pages, {
   "Response rates": rates.page,
   Stories: stories.page,
   Resumes: resumes.page,
+  "Scheduled work": schedules.page,
 });
 drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);

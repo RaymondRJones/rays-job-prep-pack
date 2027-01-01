@@ -8,6 +8,8 @@ The app limits document imports to 12 MB and 500,000 characters, PDFs to 100 pag
 
 **Open jobs:** when you open **Apply**, RayJobPrep asks the public job boards of about 200 companies (on Greenhouse, Ashby and Lever) for their open jobs, at most once every 30 minutes. It looks for your job title and place on this computer, so neither is sent. It also asks these boards whether a job you are about to apply to, or one the AI found, is still open. The boards see your IP address, as any website does.
 
+**Scheduled work** sends requests to your AI agent at the times you set, only after you add it. See [AI agents and tools](ai-tools.md#scheduled-work) for what each kind sends.
+
 **Checking for new versions** is the other request RayJobPrep makes by itself. It is on by default. At most once a day, while the app is open, it asks GitHub's public API for the list of RayJobPrep releases. The first check happens when you first open a version that has this feature. The request contains the app's name but no version, account, identifier or anything from your workspace. GitHub sees your IP address, as any website does. When you are offline or GitHub does not answer, nothing is shown. Turn it off with **Check for new versions** in **Local data**. The setting stays on this computer and is not in backups.
 
 A problem report goes to GitHub only when you choose **Open on GitHub**, and is public once you submit it there. If it is too long for a link, RayJobPrep copies it to your clipboard for you to paste.

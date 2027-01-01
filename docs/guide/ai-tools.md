@@ -32,6 +32,15 @@ Your CLI handles authentication. RayJobPrep passes provider-specific authenticat
 
 Open **AI tools** to find roles, compare your resume with one job, research a company, review a resume or LinkedIn profile, or draft outreach. Choose an application to include its role and notes. Before you start, the form lists exactly what will be sent and shows the tool's instructions. Sessions can run concurrently and appear under **History**. To compare several roles with your resume, select them in **Applications** and choose **Compare with resume**. They run one at a time, up to 25 in one go, while RayJobPrep stays open. If one fails, the rest are not sent. At your plan's limit they wait instead. Each role is one request on your plan. **Role match** lists what a job asks for and the evidence in your resume, and marks quotes that are not really in it. **Find roles** searches the web for openings that match your target role. Open each posting to check it is real and still open, then save the ones you want. **Company research** writes a cheat sheet with links to its sources and shows it on the role. Both can be wrong or out of date. Resume and LinkedIn rewrites appear as changes you can accept, edit or dismiss. Accepting one updates your saved profile, not LinkedIn or a file. It asks you to replace every [bracketed] question first, and the original text must appear once in your profile. A resume review draws numbered marks on your resume, with the weakest bullet first. Choose **With changes** to see the new wording in place. The PDF itself is never edited. For **LinkedIn checker**, open your profile in Chrome from the app, save it as a PDF and import it. Verify every suggestion before using it. These tools do not send outreach, submit applications or read LinkedIn themselves.
 
+## Scheduled work
+
+Choose **Scheduled work** in **AI tools** to let something happen by itself on the days and at the time you pick:
+
+- **Find new roles** searches the web for openings. Only your target role and preferences are sent.
+- **Draft follow-ups** writes up to three messages each time, where a follow-up is due or nobody answered for two weeks. Your target role, resume and that record's details and notes are sent to your agent. Nobody gets a second scheduled draft within two weeks.
+
+It runs only while RayJobPrep is open. A time you missed earlier the same day runs when you open the app, and older ones are skipped. Results wait in **History**. You save the roles you want and send each message yourself, and nothing is ever submitted. Use **Run now** to try one, and pause or delete it at any time. Each search or message is one request on your plan. At your plan's limit they wait like other queued sessions. Schedules stay on this computer and are not in backups.
+
 ## Usage and limits
 
 **Usage** in **AI tools** counts the requests and tokens of the last 30 days for each tool. It covers only what RayJobPrep used. Claude Code also estimates the price at API rates, which is not what a subscription costs. Work that was stopped early is not counted.

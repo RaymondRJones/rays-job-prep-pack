@@ -111,7 +111,16 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     state.prefs.waiting = { ids, ...paused };
     save();
   }
-  const matches = (n) => n + (n === 1 ? " role match" : " role matches");
+  const matches = (list) => {
+    const n = list.length,
+      match = list.every((s) => s.index === 6);
+    return `${n} ${match ? "role match" : "session"}${n === 1 ? "" : match ? "es" : "s"}`;
+  };
+  function enqueue(list) {
+    queue.push(...list);
+    keepQueue();
+    drain();
+  }
   async function drain() {
     if (draining) return;
     draining = true;
@@ -139,14 +148,15 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     }
     draining = false;
     keepQueue();
-    const ready = finished.filter((s) => !s.error).length,
+    const good = finished.filter((s) => !s.error),
+      ready = good.length,
       failed = finished.some((s) => s.error && s.error !== "Stopped");
     finished = [];
     // A notice about the pause belongs above whatever page is open.
     if (paused && !dialog.open) render();
     else refreshActivity();
     if (!ready && !failed && !paused) return;
-    const done = matches(ready) + (ready === 1 ? " is ready" : " are ready");
+    const done = matches(good) + (ready === 1 ? " is ready" : " are ready");
     const news = paused
       ? (ready ? done + ". " : "") + "The rest wait for your plan's limit"
       : done + (failed ? ". The rest need attention" : "");
@@ -194,9 +204,7 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
           job: job.id,
         }));
         store.history.unshift(...added);
-        queue.push(...added);
         picked.clear();
-        keepQueue();
         commit();
         toast(
           paused
@@ -205,7 +213,7 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
               ? "Comparing 1 role"
               : "Comparing " + added.length + " roles",
         );
-        drain();
+        enqueue(added);
       },
       "Compare",
     );
@@ -218,9 +226,9 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     showAnswer();
     land();
   }
-  const mine = () => queue.filter((s) => data.history.includes(s)).length;
+  const mine = () => queue.filter((s) => data.history.includes(s));
   notices.push(() => {
-    if (!paused || !mine() || !["History", "AI tools"].includes(page))
+    if (!paused || !mine().length || !["History", "AI tools"].includes(page))
       return "";
     const { text, resets, auto } = paused,
       later = resets > Date.now();
@@ -288,5 +296,5 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
       openSession(data.history.find((s) => s.id === k));
     },
   });
-  return { generate, openSession };
+  return { enqueue, generate, openSession };
 }
