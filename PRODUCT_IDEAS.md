@@ -93,3 +93,7 @@ Small next steps that also need no backend: run resume checks for several roles 
 | Compare two agents and show where they disagree     | Doubles the usage for each company                                  |
 | Research several saved roles in the queue           | Easy to add once people use single research                         |
 | Suggest a "Why this company?" answer while applying | Should reuse only facts the person has checked                      |
+
+## Later: a live preview while Claude applies
+
+Show a small picture of the Chrome tab in Apply while Claude fills in a form, so people can watch without switching windows. Claude's own screenshots already pass through the app and could be shown as they arrive. Asked for on January 1, 2027, as a later idea.
