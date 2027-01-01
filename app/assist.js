@@ -8,6 +8,7 @@ const steps = {
   signin: "The employer's site needs you to sign in or create an account.",
   captcha: "The site wants to check that you are human.",
   closed: "This job no longer takes applications.",
+  nochrome: "Claude cannot reach Chrome on this computer.",
   failed: "Claude could not finish this form.",
 };
 
@@ -167,7 +168,8 @@ export function createAssist(ui) {
     );
   }
   function halt(message, step) {
-    run.step = { find: "lost", closed: "closed" }[step] ?? "stuck";
+    run.step =
+      { find: "lost", closed: "closed", chrome: "chrome" }[step] ?? "stuck";
     run.text = message;
     redraw();
     ui.notify(record().company + " needs you in Apply");
@@ -175,6 +177,7 @@ export function createAssist(ui) {
   function show(mine, r) {
     if (run !== mine) return;
     if (r.error) return halt(r.error);
+    if (r.status === "nochrome") return halt(steps.nochrome, "chrome");
     if (r.status !== "ready")
       return halt([steps[r.status], r.note].filter(Boolean).join(" "));
     mine.result = r;
@@ -324,7 +327,7 @@ export function createAssist(ui) {
     if (!run) return "";
     const job = record(),
       working = ["find", "fill", "send"].includes(run.step);
-    return `<section class="assist" aria-label="Applying now"><div class="pending">${working ? '<span class="spin"></span>' : icon(run.step === "review" ? "list-checks" : "circle-exclamation-point", 20)}<div><b>${esc(job.name)} · ${esc(job.company)}</b><p id="assist-text" role="status">${esc(run.text)}</p>${working ? "<p>You can keep using this app. Leave the tab Claude opened in Chrome alone.</p>" : ""}</div>${working ? `<time data-since="${run.since}" aria-hidden="true"></time>` : ""}</div><div class="quick">${
+    return `<section class="assist" aria-label="Applying now"><div class="pending">${working ? '<span class="spin"></span>' : icon(run.step === "review" ? "list-checks" : "circle-exclamation-point", 20)}<div><b>${esc(job.name)} · ${esc(job.company)}</b><p id="assist-text" role="status">${esc(run.text)}</p>${working ? "<p>You can keep using this app. Leave the tab Claude opened in Chrome alone.</p>" : ""}</div>${working ? `<time data-since="${run.since}" aria-hidden="true"></time>` : ""}</div>${run.step === "chrome" ? `<ol class="steps"><li>Open Chrome on this computer, in the profile you use every day.</li><li>Click the Claude extension and sign in with the same account as Claude Code.</li><li>If you just added the extension, quit Chrome completely once and open it again.</li></ol>` : ""}<div class="quick">${
       run.step === "review"
         ? btn("assist-review", "Check and send", "list-checks", "primary")
         : run.step === "stuck"
@@ -341,7 +344,7 @@ export function createAssist(ui) {
               : run.step === "closed"
                 ? btn("assist-gone", "Remove this job", "x", "primary")
                 : ""
-    }${btn("assist-stop", working ? "Stop" : "Leave this one", "square")}</div>${queue.length ? `<p class="hint">${queue.length === 1 ? "1 more job waits" : queue.length + " more jobs wait"} behind this one.</p>` : ""}</section>`;
+    }${run.step === "chrome" ? btn("assist-again", "Try again", "refresh-cw", "primary") : ""}${btn("assist-stop", working ? "Stop" : "Leave this one", "square")}</div>${queue.length ? `<p class="hint">${queue.length === 1 ? "1 more job waits" : queue.length + " more jobs wait"} behind this one.</p>` : ""}</section>`;
   }
   api.onProgress((id, now) => {
     if (now.stage !== "assist" || run?.id !== id) return;
@@ -374,6 +377,10 @@ export function createAssist(ui) {
       done();
       if (step === "unsure") ui.asked(job);
       else ui.everyday(job);
+    },
+    "assist-again"() {
+      queue.unshift(run.job);
+      done();
     },
     "assist-gone"() {
       const job = record();

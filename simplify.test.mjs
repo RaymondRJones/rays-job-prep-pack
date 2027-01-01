@@ -252,6 +252,12 @@ try {
   assert.doesNotMatch(chrome()[0].input, /standing|resume|stories/);
   assert.doesNotMatch(chrome()[1].chrome.join(" "), /WebSearch/);
   assert.match(chrome()[1].input, /authorized to work/);
+  // It can tell this computer's Chrome from one on another computer.
+  for (const c of chrome().slice(0, 2))
+    assert.match(
+      c.chrome.join(" "),
+      /list_connected_browsers,mcp__claude-in-chrome__select_browser/,
+    );
   const text = await ask.innerText();
   assert.match(text, /No visa sponsorship/);
   assert.match(text, /Interview rules/);
@@ -303,6 +309,16 @@ try {
   await click("assist-open");
   await p.getByText("Did you submit to Initech?").waitFor();
   await p.getByText("Not yet", { exact: true }).click();
+
+  // Without Chrome here it says what to do, and tries the same job again.
+  await p.getByText("needs you to sign in").waitFor();
+  set({ form: { status: "nochrome" } });
+  await click("assist-resume");
+  await p.getByText("cannot reach Chrome on this computer").waitFor();
+  assert.equal(await p.locator(".steps li").count(), 3);
+  await shot("nochrome");
+  set({ form: { status: "signin" } });
+  await click("assist-again");
 
   // The person signs in, and Claude carries on in the same tab.
   await p.getByText("needs you to sign in").waitFor();

@@ -38,6 +38,34 @@ const findChrome = () =>
         )
   ).find((file) => fs.existsSync(file));
 
+const quiet = (file, args) =>
+  new Promise((resolve) =>
+    childProcess.execFile(file, args, { windowsHide: true }, (e, out) =>
+      resolve(e ? "" : String(out)),
+    ),
+  );
+// Claude works through an extension, which only answers while Chrome is open.
+async function wakeChrome() {
+  const chrome = findChrome();
+  if (!chrome) return;
+  const running = mac
+    ? await quiet("/usr/bin/pgrep", ["-x", "Google Chrome"])
+    : /chrome\.exe/i.test(
+        await quiet(
+          path.join(process.env.SystemRoot, "System32", "tasklist.exe"),
+          ["/FI", "IMAGENAME eq chrome.exe", "/NH"],
+        ),
+      );
+  if (running) return;
+  if (mac) await quiet("/usr/bin/open", ["-g", "-b", "com.google.Chrome"]);
+  else
+    childProcess
+      .spawn(chrome, [], { detached: true, stdio: "ignore" })
+      .on("error", () => {})
+      .unref();
+  // The extension needs a moment to connect.
+  await new Promise((resolve) => setTimeout(resolve, 8000));
+}
 async function openChrome(url) {
   if (mac)
     return new Promise((resolve) => {
@@ -328,8 +356,15 @@ else
       },
     );
     app.on("before-quit", assist.close);
-    ipcMain.handle("assistFind", (_, ...args) => assist.find(...args));
-    ipcMain.handle("assistFill", (_, ...args) => assist.fill(...args));
+    // Automated runs use a stand-in and must not open anyone's Chrome.
+    const awake =
+      (run) =>
+      async (_, ...args) => {
+        if (!automated || process.env.RAY_TEST_CHROME) await wakeChrome();
+        return run(...args);
+      };
+    ipcMain.handle("assistFind", awake(assist.find));
+    ipcMain.handle("assistFill", awake(assist.fill));
     ipcMain.handle("assistResume", (_, id) => assist.resume(id));
     ipcMain.handle("assistSubmit", (_, ...args) => assist.submit(...args));
     ipcMain.handle("assistStop", (_, id) => assist.stop(id));

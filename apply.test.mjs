@@ -350,7 +350,8 @@ try {
   await p.getByText("2 of 2 selected").waitFor();
   await click("hub-apply");
   // Chrome clears the stand-in extension after a while, so keep putting it back.
-  setInterval(extension, 200).unref();
+  extension();
+  setInterval(extension, 50).unref();
   await p.locator("dialog .primary").click();
   await p.getByText("Apply to Umbrella").waitFor();
   await click("applySkip");
