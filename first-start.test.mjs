@@ -50,7 +50,17 @@ async function crash(copies) {
   }
   const end = Date.now() + 30000;
   while (!encrypted(file)) {
-    assert.ok(Date.now() < end, "The app never opened.");
+    if (Date.now() > end) {
+      // Shows how far it came, which a plain timeout would hide.
+      const running = powershell(
+        `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(tmp)}*' } | ForEach-Object { $_.ProcessId.ToString() + ' ' + $_.CommandLine }`,
+      );
+      assert.fail(
+        `The app never opened.
+${fs.readdirSync(tmp).join(" ")}
+${running}`,
+      );
+    }
     await wait(20);
   }
   powershell(
