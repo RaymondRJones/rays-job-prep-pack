@@ -36,6 +36,18 @@ for (const [pkg, files] of Object.entries({
     fs.copyFileSync("node_modules/" + pkg + "/" + name, dir + target);
   }
 }
+// Turns speech into text. Its licenses are in app/licenses, since the package
+// has none.
+for (const [name, target] of [
+  ["ort.wasm.bundle.min.mjs", "ort.js"],
+  ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.wasm"],
+])
+  fs.copyFileSync("node_modules/onnxruntime-web/dist/" + name, dir + target);
+// Its license is in the first lines of the file.
+fs.copyFileSync(
+  "node_modules/qrcode-generator/dist/qrcode.mjs",
+  dir + "qrcode.js",
+);
 // The packaged app leaves out node_modules, so ship the Chrome driver with it.
 fs.rmSync(dir + "playwright-core", { recursive: true, force: true });
 for (const name of [
@@ -99,6 +111,10 @@ if (process.argv.includes("--package")) {
     arch: mac ? "universal" : "x64",
     appBundleId: "com.raysroadmap.rayjobprep",
     appCategoryType: "public.app-category.productivity",
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        "RayJobPrep turns what you say into text on this Mac. The sound is never saved or sent.",
+    },
     overwrite: true,
     asar: true,
     ignore: /^\/(?!app(?:\/|$)|package\.json$)/,

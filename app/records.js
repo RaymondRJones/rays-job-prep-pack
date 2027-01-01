@@ -449,15 +449,10 @@ export function roleMatch(s) {
   }
   return null;
 }
-// Word changes as [kind, text], where kind is "", "del" or "ins".
-export function diff(before, after) {
-  const a = words(before),
-    b = words(after);
+// The fewest changes from one list to another, as [kind, item].
+function changes(a, b) {
   if (a.length * b.length > 250000)
-    return [
-      ["del", a.join(" ")],
-      ["ins", b.join(" ")],
-    ];
+    return [...a.map((x) => ["del", x]), ...b.map((x) => ["ins", x])];
   const size = a.map(() => new Uint16Array(b.length + 1));
   size.push(new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--)
@@ -467,20 +462,53 @@ export function diff(before, after) {
           ? size[i + 1][j + 1] + 1
           : Math.max(size[i + 1][j], size[i][j + 1]);
   const out = [];
-  const add = (kind, word) =>
-    out.at(-1)?.[0] === kind
-      ? (out.at(-1)[1] += " " + word)
-      : out.push([kind, word]);
   for (let i = 0, j = 0; i < a.length || j < b.length;)
     if (i < a.length && j < b.length && a[i] === b[j]) {
-      add("", a[i++]);
+      out.push(["", a[i++]]);
       j++;
     } else if (
       j === b.length ||
       (i < a.length && size[i + 1][j] >= size[i][j + 1])
     )
-      add("del", a[i++]);
-    else add("ins", b[j++]);
+      out.push(["del", a[i++]]);
+    else out.push(["ins", b[j++]]);
+  return out;
+}
+// Word changes as [kind, text], where kind is "", "del" or "ins".
+export function diff(before, after) {
+  const out = [];
+  for (const [kind, word] of changes(words(before), words(after)))
+    if (out.at(-1)?.[0] === kind) out.at(-1)[1] += " " + word;
+    else out.push([kind, word]);
+  return out;
+}
+// Line changes in the same form. A rewritten line is ["edit", its word changes].
+export function compareLines(before, after) {
+  const lines = (text) =>
+    text
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const out = [];
+  let gone = [],
+    fresh = [];
+  const flush = () => {
+    gone.forEach((line, i) =>
+      out.push(
+        i < fresh.length ? ["edit", diff(line, fresh[i])] : ["del", line],
+      ),
+    );
+    for (const line of fresh.slice(gone.length)) out.push(["ins", line]);
+    gone = [];
+    fresh = [];
+  };
+  for (const [kind, line] of changes(lines(before), lines(after)))
+    if (kind) (kind === "del" ? gone : fresh).push(line);
+    else {
+      flush();
+      out.push(["", line]);
+    }
+  flush();
   return out;
 }
 

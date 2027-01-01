@@ -1,8 +1,8 @@
 // Applying in everyday Chrome: standing answers that are asked once, progress,
 // and the review of every answer before anything is sent. assist.cjs does the work.
-import { day, standing } from "./data.js";
+import { day, standing, resumeFor } from "./data.js";
 import { followUp, logged, onSimplify, update } from "./records.js";
-import { keepSent } from "./sent.js";
+import { gallery, keepSent } from "./sent.js";
 import { clock, sentence } from "./usage.js";
 import { remember, shareable } from "./answers.js";
 
@@ -126,7 +126,7 @@ export function createAssist(ui) {
               a.company.toLowerCase() === job.company.trim().toLowerCase()),
         )
         .map(({ question, answer }) => ({ question, answer })),
-      resume: data.resume ?? "",
+      resume: resumeFor(data, job) ?? "",
       // Only the ones the person allowed, without open questions.
       stories: (data.stories ?? [])
         .filter((x) => x.use && !/\[[^\]]+\]/.test(x.text))
@@ -146,7 +146,8 @@ export function createAssist(ui) {
     const mine = (run = {
       ...{ id: crypto.randomUUID(), job: id, store, step: "find" },
       ...{ text: "Looking for the employer's form", since: Date.now() },
-      steps: [],
+      // The newest picture of the page, and the ones of the form as it is now.
+      ...{ steps: [], live: "", shots: [], browser: "" },
     });
     keep();
     redraw();
@@ -185,6 +186,7 @@ export function createAssist(ui) {
       count(found);
       if (run !== mine) return;
       if (found.limit) return pause(found);
+      if (found.elsewhere) return halt(found.error, "chrome");
       if (found.error || !found.url)
         return halt(
           found.error ||
@@ -208,22 +210,25 @@ export function createAssist(ui) {
         .catch((e) => ({ error: e.message })),
     );
   }
+  const asks = () => record().company + " needs you in Apply";
   function halt(message, step) {
     run.step =
       { find: "lost", closed: "closed", chrome: "chrome" }[step] ?? "stuck";
     run.text = message;
     redraw();
-    ui.notify(record().company + " needs you in Apply");
+    ui.notify(asks());
   }
   function show(mine, r) {
     count(r);
     if (run !== mine) return;
     if (r.limit) return pause(r);
+    if (r.elsewhere) return halt(r.error, "chrome");
     if (r.error) return halt(r.error);
     if (r.status === "nochrome") return halt(steps.nochrome, "chrome");
     if (r.status !== "ready")
       return halt([steps[r.status], r.note].filter(Boolean).join(" "));
     mine.result = r;
+    mine.shots = r.shots ?? [];
     mine.step = "review";
     mine.text = "Filled in. Check it before it is sent.";
     redraw();
@@ -256,6 +261,9 @@ export function createAssist(ui) {
         (note ? `<div class="notice">${esc(note)}</div>` : "") +
         (missing.length
           ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
+          : "") +
+        (mine.shots.length
+          ? `<h3>The form in Chrome</h3>${gallery(mine.shots)}`
           : "") +
         (fields.some(draft)
           ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>` : "")).join("")}`
@@ -309,7 +317,7 @@ export function createAssist(ui) {
           missing.map((x, i) => v["m" + i]?.trim() ?? ""),
           fields.map((x, i) => (draft(x) ? v["f" + i]?.trim() : undefined)),
         );
-        keepSent(job, filled(mine));
+        keepSent(job, mine.store, filled(mine));
         // Saved first, so a crash cannot lead to sending it twice.
         job.opened = day();
         ui.save();
@@ -352,10 +360,21 @@ export function createAssist(ui) {
     })),
     agreed: mine.result.agreed,
     steps: mine.steps,
-    resume: mine.store.resume ?? "",
   });
+  // Kept apart from the record, because pictures are large.
+  async function keepShots(mine, job) {
+    if (!mine.shots.length || !job.sent) return;
+    try {
+      await api.saveShots(job.id, mine.shots);
+      job.sent.shots = mine.shots.length;
+      ui.save();
+    } catch {
+      // Every answer is saved, so this must not look like a failed application.
+    }
+  }
   async function submit(mine, answers) {
     mine.step = "send";
+
     mine.text = "Sending your application";
     redraw();
     const r = await api
@@ -364,6 +383,10 @@ export function createAssist(ui) {
     count(r);
     if (run !== mine) return;
     const job = record();
+    // These show what was really sent, with the last changes.
+    mine.shots = r.shots ?? [];
+    await keepShots(mine, job);
+    if (run !== mine) return;
     if (r.submitted) {
       update(job, { status: "Applied", date: day(), ...followUp(job) });
       job.sent.confirmed = true;
@@ -398,8 +421,14 @@ export function createAssist(ui) {
     ui.save();
     redraw();
   }
+  const where = () => (run.browser ? "Using Chrome: " + run.browser : "");
+  const preview = () =>
+    `<figure class="live" ${run.live ? "" : "hidden"}><img id="assist-shot" ${run.live ? `src="${run.live}"` : ""} alt="The page Claude is working on in Chrome"><figcaption>What Claude last saw in Chrome. It changes each time Claude looks.</figcaption></figure>`;
   function done() {
-    if (run) api.assistStop(run.id);
+    if (run) {
+      api.assistStop(run.id);
+      ui.retract(asks());
+    }
     run = null;
     if (queue.length) return next();
     keep();
@@ -413,7 +442,7 @@ export function createAssist(ui) {
     }
     const job = record(),
       working = ["find", "fill", "send"].includes(run.step);
-    return `<section class="assist" aria-label="Applying now"><div class="pending">${working ? '<span class="spin"></span>' : icon(run.step === "review" ? "list-checks" : "circle-exclamation-point", 20)}<div><b>${esc(job.name)} · ${esc(job.company)}</b><p id="assist-text" role="status">${esc(run.text)}</p>${working ? "<p>You can keep using this app. Leave the tab Claude opened in Chrome alone.</p>" : ""}</div>${working ? `<time data-since="${run.since}" aria-hidden="true"></time>` : ""}</div>${run.step === "chrome" ? `<ol class="steps"><li>Open Chrome on this computer, in the profile you use every day.</li><li>Click the Claude extension and sign in with the same account as Claude Code.</li><li>If you just added the extension, quit Chrome completely once and open it again.</li></ol>` : ""}<div class="quick">${
+    return `<section class="assist" aria-label="Applying now"><div class="pending">${working ? '<span class="spin"></span>' : icon(run.step === "review" ? "list-checks" : "circle-exclamation-point", 20)}<div><b>${esc(job.name)} · ${esc(job.company)}</b><p id="assist-text" role="status">${esc(run.text)}</p>${working ? "<p>You can keep using this app. Leave the tab Claude opened in Chrome alone.</p>" : ""}<p class="hint" id="assist-where">${esc(where())}</p></div>${working ? `<time data-since="${run.since}" aria-hidden="true"></time>` : ""}</div>${run.step === "chrome" ? `<ol class="steps"><li>Open Chrome on this computer, in the profile you use every day.</li><li>Click the Claude extension and sign in with the same account as Claude Code.</li><li>If you just added the extension, quit Chrome completely once and open it again.</li></ol>` : ""}<div class="quick">${
       run.step === "review"
         ? btn("assist-review", "Check and send", "list-checks", "primary")
         : run.step === "stuck"
@@ -430,10 +459,28 @@ export function createAssist(ui) {
               : run.step === "closed"
                 ? btn("assist-gone", "Remove this job", "x", "primary")
                 : ""
-    }${run.step === "chrome" ? btn("assist-again", "Try again", "refresh-cw", "primary") : ""}${btn("assist-stop", working ? "Stop" : "Leave this one", "square")}</div>${queue.length ? `<p class="hint">${queue.length === 1 ? "1 more job waits" : queue.length + " more jobs wait"} behind this one.</p>` : ""}</section>`;
+    }${run.step === "chrome" ? btn("assist-again", "Try again", "refresh-cw", "primary") : ""}${btn("assist-stop", working ? "Stop" : "Leave this one", "square")}</div>${preview()}${queue.length ? `<p class="hint">${queue.length === 1 ? "1 more job waits" : queue.length + " more jobs wait"} behind this one.</p>` : ""}</section>`;
   }
   api.onProgress((id, now) => {
     if (now.stage !== "assist" || run?.id !== id) return;
+    if (now.image) {
+      run.live = now.image;
+
+      const img = document.querySelector("#assist-shot");
+      if (img) {
+        img.src = now.image;
+        img.parentElement.hidden = false;
+      }
+      return;
+    }
+    if (now.browser) {
+      run.browser = now.browser;
+      run.steps.push("Used Chrome: " + now.browser);
+      const el = document.querySelector("#assist-where");
+      if (el) el.textContent = where();
+      return;
+    }
+
     if (!["find", "fill", "send"].includes(run.step)) return;
     const step = now.site ? "Opened " + now.site : now.text;
     if (run.steps.at(-1) !== step && run.steps.length < 200)
@@ -466,17 +513,20 @@ export function createAssist(ui) {
     },
     async "assist-resume"() {
       const mine = run;
+      ui.retract(asks());
       mine.step = "fill";
       mine.text = "Continuing in Chrome";
       redraw();
       show(mine, await api.assistResume(mine.id));
     },
     // Ends Claude's part and hands the job to the person.
-    "assist-open"() {
-      const { job, step } = run;
-      done();
-      if (step === "unsure") ui.asked(job);
-      else ui.everyday(job);
+    async "assist-open"(k, id, button) {
+      const mine = run;
+      button.disabled = true;
+      // The question opens first, so it cannot replace the next job's check.
+      if (mine.step === "unsure") ui.asked(mine.job);
+      else await ui.everyday(mine.job);
+      if (run === mine) done();
     },
     "assist-again"() {
       queue.unshift(run.job);
@@ -493,7 +543,7 @@ export function createAssist(ui) {
       done();
     },
     "assist-leave"() {
-      keepSent(record(), filled(run));
+      keepSent(record(), run.store, filled(run));
       record().opened = day();
       ui.save();
       ui.close();

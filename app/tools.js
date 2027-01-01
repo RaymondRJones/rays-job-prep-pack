@@ -1,5 +1,5 @@
 // The AI tools page, and starting a tool from a record.
-import { agents, day, prompt, webTools } from "./data.js";
+import { agents, day, prompt, resumeFor, version, webTools } from "./data.js";
 import { company as sameName, shared } from "./records.js";
 import { on, onSubmit } from "./actions.js";
 import {
@@ -16,7 +16,7 @@ import {
 } from "./dom.js";
 import { problem, toast } from "./messages.js";
 import { facts } from "./research.js";
-import { go, undoable } from "./shell.js";
+import { go, render, undoable } from "./shell.js";
 import {
   agent,
   agentName,
@@ -38,11 +38,13 @@ export function createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  usage,
+  voice,
 }) {
   const toolGroups = [
     ["Find and choose roles", [8, 6, 7]],
     ["Your profile", [0, 1]],
-    ["Interviews and applications", [9]],
+    ["Interviews and applications", [2, 9]],
     ["Outreach", [3]],
   ];
   function toolList() {
@@ -105,8 +107,9 @@ export function createTools({
         heading(
           "AI tools",
           "Each session runs in your own AI agent.",
-          btn("usage", "Usage", "gauge"),
+          btn("nav:Scheduled work", "Scheduled work", "calendar-clock"),
         ) +
+        usage.line(state.config.provider) +
         setupNotice() +
         `<div class="split"><div class="goals">${toolList()}</div><section><div class="row"><h2>Recent sessions</h2>${data.history.length > 5 ? btn("nav:History", "View all", "", "link") : ""}</div>${data.history.slice(0, 5).map(sessionRow).join("") || "<p>Finished sessions appear here so you can pick them up again.</p>"}</section></div>`
       );
@@ -122,18 +125,22 @@ export function createTools({
       setupNotice(agent === 0 || webTools.includes(agent)) +
       `<form id="run" class="stack source${agent === 8 ? " short" : ""}">
  ${agent === 8 ? (data.target ? "" : field("Target role", "target", "", "text", 'required placeholder="For example, Senior Backend Engineer"')) : `<label>${agent === 3 ? "Related application (optional)" : "Application"}<select name="role"><option value="">${agent > 5 ? "Choose a role" : "None, use my target role"}${agent < 6 && data.target ? ": " + esc(data.target) : ""}</option>${data.jobs.map((j) => `<option value="${j.id}" ${role === j.id ? "selected" : ""}>${esc(j.name + " · " + j.company)}</option>`).join("")}</select></label>`}
+ ${agent === 0 && data.resumes?.length ? `<label>Resume version<select name="version"><option value="">Main resume</option>${data.resumes.map((x) => `<option value="${x.id}" ${x === checked() ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
  ${agent === 1 ? linkedinHelp() : ""}
  ${(agent < 2 ? paper : area)(label, "input", toolText(role), hints[agent])}
  ${agent < 2 ? upload("input", agent ? "LinkedIn PDF" : "resume") : ""}
  ${agent < 2 && !data[profileFields[agent + 1]] ? '<label class="check"><input type="checkbox" name="keep" checked>Save this to my profile for the other tools</label>' : ""}
+ ${agent === 2 ? voice.option() : ""}
  ${sent(role)}
  <footer><button type="button" class="link" data-do="config">${icon("cpu")}<span id="modelName">${esc(agentName(state.config))}</span></button><button class="primary">${action}</button></footer></form>`
     );
   }
+  // The version the resume checker is looking at.
+  const checked = () => version(data, drafts()["version:0"]);
   function toolText(role) {
     const kept = drafts()["tool:" + agent];
     if (kept !== undefined) return kept;
-    if (agent === 0) return data.resume;
+    if (agent === 0) return checked()?.text ?? data.resume;
     if (agent === 1) return data.profile;
     if (agent === 7) return data.jobs.find((j) => j.id === role)?.notes ?? "";
     // Searches are repeated, so start from the last one.
@@ -204,8 +211,16 @@ export function createTools({
       ...(agent === 0 || agent === 5 || web
         ? []
         : [
-            data.resume
-              ? ["Saved resume, " + words(data.resume) + " words", "check"]
+            resumeFor(data, job)
+              ? [
+                  (version(data, job?.resume)
+                    ? "Resume version " + version(data, job.resume).name
+                    : "Saved resume") +
+                    ", " +
+                    words(resumeFor(data, job)) +
+                    " words",
+                  "check",
+                ]
               : [
                   "No saved resume yet",
                   "missing",
@@ -239,6 +254,12 @@ export function createTools({
       ? `<div class="notice">${text}.${btn(todo === "profile" ? "nav:Profile" : todo, label)}</div>`
       : "";
   }
+  function check(id) {
+    drafts()["version:0"] = id;
+    delete drafts()["tool:0"];
+    save();
+    render();
+  }
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (el.name === "role" && el.form.id === "run") {
@@ -246,8 +267,13 @@ export function createTools({
         delete drafts()["tool:7"];
         el.form.elements.input.value = toolText(el.value);
       }
+      // A role with its own version is checked with that one.
+      const own = agent === 0 && data.jobs.find((j) => j.id === el.value);
+      if (own && own.resume && version(data, own.resume) !== checked())
+        return check(own.resume);
       $(".sent").outerHTML = sent(el.value);
     }
+    if (el.name === "version" && el.form?.id === "run") check(el.value);
   });
   onSubmit({
     run(v) {
@@ -255,7 +281,7 @@ export function createTools({
       if (!v.input.trim() && ![2, 4, 6, 7, 8].includes(agent))
         return problem("Add text before starting.");
       const job = data.jobs.find((j) => j.id === v.role);
-      if (agent === 6 && !(job?.notes.trim() && data.resume.trim()))
+      if (agent === 6 && !(job?.notes.trim() && resumeFor(data, job).trim()))
         return problem(
           !job
             ? "Choose the role to compare with."
@@ -291,12 +317,14 @@ export function createTools({
           messages: prompt(agent, v.input, job, data),
           ...(job ? { job: job.id } : {}),
           ...(person ? { person: person.id } : {}),
+          ...(agent === 0 && checked() ? { resume: checked().id } : {}),
         },
       });
       data.history.unshift(session);
       set({ page: "History", reviewing: "open" });
       delete drafts()["tool:" + agent];
       delete drafts()["role:" + agent];
+      delete drafts()["version:" + agent];
       generate(session);
     },
   });

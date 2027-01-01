@@ -40,6 +40,7 @@ export function validateBackup(v) {
     "file",
     "stories",
     "standing",
+    "resumes",
   ]);
   if (d.linkedin !== undefined) check(text(d.linkedin));
   if (d.file) check(uuid.test(d.file));
@@ -70,6 +71,15 @@ export function validateBackup(v) {
       fields(x, ["id", "date", "title", "text", "lesson", "use"]);
       check([x.title, x.text, x.lesson].every(text));
       check(typeof x.use === "boolean" && date(x.date));
+      check(text(x.id) && uuid.test(x.id) && !ids.has(x.id));
+      ids.add(x.id);
+    }
+  }
+  if (d.resumes !== undefined) {
+    check(Array.isArray(d.resumes) && d.resumes.length <= 1000);
+    for (const x of d.resumes) {
+      fields(x, ["id", "date", "name", "text"]);
+      check([x.name, x.text].every(text) && date(x.date));
       check(text(x.id) && uuid.test(x.id) && !ids.has(x.id));
       ids.add(x.id);
     }
@@ -109,6 +119,7 @@ export function validateBackup(v) {
                 "runUrl",
                 "via",
                 "sent",
+                "resume",
               ]
             : ["job", "draft"]),
         ]);
@@ -124,6 +135,7 @@ export function validateBackup(v) {
         }
         check(!x.opened || date(x.opened));
         check(!x.job || uuid.test(x.job));
+        check(!x.resume || uuid.test(x.resume));
         check(!x.via || ways.includes(x.via));
         check(x.due === "" || date(x.due));
         check((key === "jobs" ? stages : contacts).includes(x.status));
@@ -155,17 +167,26 @@ export function validateBackup(v) {
               "job",
               "draft",
               "via",
+              "resume",
             ].includes(parts[3]) &&
             (parts[3] !== "via" ||
               (parts[1] === "jobs" && ["", ...ways].includes(value))) &&
-            (parts[3] !== "job" || value === "" || uuid.test(value)),
+            (!["job", "resume"].includes(parts[3]) ||
+              value === "" ||
+              uuid.test(value)),
         );
       } else
         check(
           /^(profile:(target|resume|profile|linkedin)|tool:[0-8])$/.test(
             name,
           ) ||
-            (/^role:[0-8]$/.test(name) && (value === "" || uuid.test(value))) ||
+            (/^(role:[0-8]|version:0)$/.test(name) &&
+              (value === "" || uuid.test(value))) ||
+            (parts.length === 3 &&
+              parts[0] === "resume" &&
+              (parts[1] === "new" || uuid.test(parts[1])) &&
+              (["name", "text"].includes(parts[2]) ||
+                (parts[2] === "job" && (value === "" || uuid.test(value))))) ||
             (parts.length === 2 &&
               parts[0] === "reply" &&
               uuid.test(parts[1])) ||
@@ -178,8 +199,16 @@ export function validateBackup(v) {
   }
 }
 function sent(v) {
-  fields(v, ["at", "confirmed", "answers", "agreed", "steps", "resume"]);
+  fields(v, [
+    ...["at", "confirmed", "answers", "agreed", "steps", "resume"],
+    ...["shots", "version"],
+  ]);
+  check(
+    v.shots === undefined ||
+      (Number.isInteger(v.shots) && v.shots > 0 && v.shots <= 16),
+  );
   check(date(v.at) && typeof v.confirmed === "boolean" && text(v.resume));
+  check(text(v.version ?? ""));
   check(Array.isArray(v.answers) && v.answers.length <= 2000);
   for (const a of v.answers) {
     fields(a, ["question", "answer", "source"]);
@@ -203,13 +232,17 @@ function session(s) {
     "story",
     "decisions",
     "usage",
+    "next",
+    "resume",
+    "schedule",
   ]);
+  check(text(s.next ?? ""));
   if (s.usage !== undefined) {
     const names = ["calls", "input", "output", "cost"];
     fields(s.usage, names);
     check(names.every((k) => Number.isFinite(s.usage[k]) && s.usage[k] >= 0));
   }
-  for (const id of [s.job, s.person, s.story])
+  for (const id of [s.job, s.person, s.story, s.resume, s.schedule])
     check(id === undefined || uuid.test(id));
   if (s.decisions !== undefined) {
     check(object(s.decisions));

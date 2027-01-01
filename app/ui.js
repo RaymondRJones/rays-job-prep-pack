@@ -45,6 +45,7 @@ import {
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
+import { createPhone } from "./phone.js";
 import { createViews } from "./product.js";
 import { createProfile } from "./profile.js";
 import { createProgress } from "./progress.js";
@@ -52,7 +53,9 @@ import { createRates } from "./rates.js";
 import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
+import { createResumes } from "./resumes.js";
 import { createRuns } from "./runs.js";
+import { createSchedules } from "./schedules.js";
 import { createSent } from "./sent.js";
 import { createSettings } from "./settings.js";
 import {
@@ -85,6 +88,7 @@ import { createTools } from "./tools.js";
 import { createUpdates } from "./updates.js";
 import { createUsage } from "./usage.js";
 import version from "./vendor/version.js";
+import { createVoice } from "./voice.js";
 dialog.onclose = () => {
   // Show or clear the "Unsaved edits" mark left by a closed editor.
   if (!dialog.open && dialog.className === "sheet" && $(".list .line"))
@@ -98,7 +102,14 @@ dialog.onclose = () => {
     notify("Draft kept. Open it again to finish or discard it.");
 };
 const looks = createLooks({ render });
-const usage = createUsage({ esc, modal, save, prefs: () => state.prefs });
+const usage = createUsage({
+  esc,
+  icon,
+  modal,
+  save,
+  prefs: () => state.prefs,
+  config: () => state.config,
+});
 const sent = createSent({ esc, btn, ago, modal, data: () => data });
 const product = createViews({
   sent,
@@ -186,12 +197,28 @@ const assist = createAssist({
   everyday: (id) => everyday(id),
   asked: (id) => asked(id),
 });
+// Opus is on every paid plan. A plan with a stronger model gets that one, unless
+// someone chose another meanwhile.
+function useClaude() {
+  const first = { provider: "Claude Code", model: "claude-opus-5-6" };
+  state.config = first;
+  api.agents().then(
+    (list) => {
+      const [best] = list.find((a) => a.name === first.provider)?.models ?? [];
+      if (!best || state.config !== first) return;
+      state.config = { ...first, model: best.id };
+      save();
+      render();
+    },
+    () => {},
+  );
+}
 const hub = createHub({
   count: usage.count,
+  usage: usage.line,
   assist,
   open: (page) => go(page),
-  useClaude: () =>
-    (state.config = { provider: "Claude Code", model: "claude-sonnet-5-5" }),
+  useClaude,
   esc,
   icon,
   btn,
@@ -208,6 +235,8 @@ const hub = createHub({
   commit,
   undoable,
   applying,
+  changed: () => phone.changed(),
+  phoneButton: () => phone.button(),
   demo,
   prefs,
   close: closed,
@@ -217,6 +246,18 @@ const hub = createHub({
   page: () => page,
   data: () => data,
   config: () => state.config,
+});
+const phone = createPhone({
+  esc,
+  btn,
+  ago,
+  modal,
+  dialog,
+  problem,
+  notify,
+  render,
+  hub: hub.phone,
+  page: () => page,
 });
 document.addEventListener("change", (e) => {
   const el = e.target;
@@ -238,7 +279,7 @@ const { activityTabs, sessionAgent, sessionRow, sessions, historyPage } =
 const { tracker, typed, drawPane, show, closePane, tabs, rows, redraw } =
   createList({ activityTabs, product, sessions });
 const { alertAway } = createReminders();
-const { generate, openSession } = createRuns({
+const { enqueue, generate, openSession } = createRuns({
   alertAway,
   configure,
   progress,
@@ -252,7 +293,10 @@ createSuggestions({
     assist.begin(ids);
   },
 });
-const stories = createStories({ configure, generate });
+const voice = createVoice({ markdown: (text) => markdown(text) });
+const stories = createStories({ configure, generate, voice });
+const resumes = createResumes();
+const schedules = createSchedules({ enqueue });
 const { markdown, conversation, enhance } = createConversation({
   configure,
   generate,
@@ -262,6 +306,7 @@ const { markdown, conversation, enhance } = createConversation({
   research,
   sessionAgent,
   stories,
+  voice,
 });
 const { start, write, tools, setup } = createTools({
   configure,
@@ -273,6 +318,8 @@ const { start, write, tools, setup } = createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  usage,
+  voice,
 });
 const { overview, allDue } = createOverview({ product, rates, setup });
 const { change, dismissRole } = createChanges({
@@ -316,10 +363,11 @@ const report = createReport({
   close: () => dialog.close(),
   config: () => state.config,
 });
-createSettings({ report, updates });
+createSettings({ phone, report, updates, voice });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
+on(phone.actions);
 on(assist.actions);
 on(sent.actions);
 on(usage.actions);
@@ -345,8 +393,11 @@ Object.assign(pages, {
   Profile: profile,
   "Response rates": rates.page,
   Stories: stories.page,
+  Resumes: resumes.page,
+  "Scheduled work": schedules.page,
 });
 drawn.push(profileState, enhance, tick);
-settled.push(drawSheets);
+settled.push(drawSheets, voice.follow);
 render();
 updates.start();
+phone.start();

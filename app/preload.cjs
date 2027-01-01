@@ -4,6 +4,11 @@ contextBridge.exposeInMainWorld("api", {
   flush: (data) => ipcRenderer.sendSync("flush", data),
   onProgress: (show) =>
     ipcRenderer.on("progress", (_, id, progress) => show(id, progress)),
+  onPhone: (name, run) => {
+    if (!["phones", "phoneAsk"].includes(name)) return;
+    ipcRenderer.on(name, (_, value) => run(value));
+  },
+  onSpeech: (show) => ipcRenderer.on("speechProgress", (_, part) => show(part)),
   ...Object.fromEntries(
     [
       "load",
@@ -15,6 +20,7 @@ contextBridge.exposeInMainWorld("api", {
       "beforeRestore",
       "open",
       "agents",
+      "planLeft",
       "model",
       "cancel",
       "notify",
@@ -27,9 +33,22 @@ contextBridge.exposeInMainWorld("api", {
       "applyFill",
       "saveResume",
       "loadResume",
+      "saveShots",
+      "loadShots",
       "simplifyStatus",
       "simplifyConnect",
       "simplify",
+      "phones",
+      "phonePair",
+      "phoneApprove",
+      "phoneUnpair",
+      "phoneRemove",
+      "phoneSend",
+      "speech",
+      "speechGet",
+      "speechCancel",
+      "speechLoad",
+      "speechRemove",
       "jobSearch",
       "jobLook",
       "assistReady",
