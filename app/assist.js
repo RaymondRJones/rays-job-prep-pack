@@ -2,7 +2,7 @@
 // and the review of every answer before anything is sent. assist.cjs does the work.
 import { day, standing } from "./data.js";
 import { logged, onSimplify, update } from "./records.js";
-import { remember } from "./answers.js";
+import { remember, shareable } from "./answers.js";
 
 const steps = {
   signin: "The employer's site needs you to sign in or create an account.",
@@ -13,6 +13,8 @@ const steps = {
 
 export function createAssist(ui) {
   const { esc, icon, btn, modal, toast } = ui;
+  // Someone may use another Chrome profile folder, so they can go on anyway.
+  let skipped = false;
   // One application at a time. The others wait here.
   let run = null,
     queue = [];
@@ -20,12 +22,12 @@ export function createAssist(ui) {
   const active = (id) => run?.job === id || queue.includes(id);
   const record = () => run?.store.jobs.find((x) => x.id === run.job);
 
-  function setup(next) {
+  function setup() {
     const data = ui.data(),
       now = data.standing ?? {};
     modal(
-      "Your standard answers",
-      `<p>Most applications ask these. Answer once, and they are used every time. Leave one empty to be asked when it comes up. Everything stays encrypted on this computer until a form needs it.</p>${standing
+      "My details",
+      `<p>${ui.lock()}</p><p>Used to fill in applications. Connecting Simplify fills in most of it. You are asked once about anything empty, when a form needs it.</p>${standing
         .map(({ key, label, options }) =>
           options
             ? `<label>${label}<select name="${key}">${["", ...options].map((x) => `<option value="${esc(x)}" ${x === (now[key] ?? "") ? "selected" : ""}>${x || "Ask me when it comes up"}</option>`).join("")}</select></label>`
@@ -38,14 +40,34 @@ export function createAssist(ui) {
         );
         ui.save();
         ui.close();
-        if (next) next();
-        else toast("Standard answers saved");
+        toast("Details saved");
       },
-      next ? "Save and apply" : "Save",
+    );
+  }
+  function needs(have, ids) {
+    const row = (ok, name, text, url) =>
+      `<li class="${ok ? "ok" : ""}">${icon(ok ? "check" : "puzzle", 18)}<span><b>${name}</b><br>${text}</span>${ok ? "" : btn("assist-get:" + url, "Add to Chrome", "external-link")}</li>`;
+    modal(
+      "One thing before the first application",
+      `<p>Claude fills in the form in your Chrome. Chrome needs these two free extensions. Add what is missing, sign in there, then continue.</p><ul class="needs">${row(have.helper, "Claude in Chrome", "Lets Claude work in the page.", "claude")}${row(have.simplify, "Simplify Copilot", "Fills in your details.", "simplify")}</ul>`,
+      async () => {
+        skipped = true;
+        await ui.close();
+        start(ids);
+      },
+      "Continue",
     );
   }
   function begin(ids) {
-    if (!ui.data().standing) return setup(() => begin(ids));
+    start(ids);
+  }
+  // Asks only for what this computer is missing.
+  async function start(ids) {
+    const have = await api.assistReady();
+    if (!have.claude) return ui.manual(ids);
+    if (!have.helper || !have.simplify) {
+      if (!skipped) return needs(have, ids);
+    }
     queue.push(...ids.filter((id) => !active(id)));
     if (!run) next();
     else redraw();
@@ -66,8 +88,9 @@ export function createAssist(ui) {
       savedAnswers: (data.answers ?? [])
         .filter(
           (a) =>
-            !a.company ||
-            a.company.toLowerCase() === job.company.trim().toLowerCase(),
+            shareable(a) &&
+            (!a.company ||
+              a.company.toLowerCase() === job.company.trim().toLowerCase()),
         )
         .map(({ question, answer }) => ({ question, answer })),
       resume: data.resume ?? "",
@@ -87,6 +110,16 @@ export function createAssist(ui) {
       ...{ text: "Looking for the employer's form", since: Date.now() },
     });
     redraw();
+    // Ask the employer's board first, so nobody waits for a closed job.
+    if (ui.link(job.channel)) {
+      const seen = await api.jobLook(ui.link(job.channel)).catch(() => ({}));
+      if (run !== mine) return;
+      if (seen.open === false) return halt(steps.closed, "closed");
+      if (seen.description && !job.notes?.trim()) {
+        job.notes = seen.description;
+        ui.save();
+      }
+    }
     let url = onSimplify(job.channel) ? "" : ui.link(job.channel),
       limits = [];
     if (!url) {
@@ -134,7 +167,7 @@ export function createAssist(ui) {
     );
   }
   function halt(message, step) {
-    run.step = step === "find" ? "lost" : "stuck";
+    run.step = { find: "lost", closed: "closed" }[step] ?? "stuck";
     run.text = message;
     redraw();
     ui.notify(record().company + " needs you in Apply");
@@ -153,6 +186,8 @@ export function createAssist(ui) {
     else
       ui.notify(record().company + " is ready to check", [["Review", review]]);
   }
+  const agree = (x) =>
+    /^(privacy|interviewAi)$/.test(x.about) && x.options.length < 2;
   const draft = (x) => /^draft/i.test(x.source);
   function review() {
     const { fields, missing, agreed, note } = run.result,
@@ -173,7 +208,7 @@ export function createAssist(ui) {
           : "") +
         (note ? `<div class="notice">${esc(note)}</div>` : "") +
         (missing.length
-          ? `<h3>Needs your answer</h3>${missing.map((x, i) => `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>`).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
+          ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
           : "") +
         (fields.some(draft)
           ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>` : "")).join("")}`
@@ -214,6 +249,14 @@ export function createAssist(ui) {
                 job,
                 answer,
               );
+        // My details remembers the ones it has a place for.
+        if (v.keep)
+          for (const { answer, x } of answers) {
+            const known = standing.find((s) => s.key === x.about),
+              value = agree(x) ? "Always accept" : answer;
+            if (known && (!known.options || known.options.includes(value)))
+              (mine.store.standing ??= {})[known.key] = value.slice(0, 500);
+          }
         // Saved first, so a crash cannot lead to sending it twice.
         job.opened = day();
         ui.save();
@@ -295,7 +338,9 @@ export function createAssist(ui) {
               )
             : run.step === "unsure"
               ? btn("assist-open", "Did it go through?", "", "primary")
-              : ""
+              : run.step === "closed"
+                ? btn("assist-gone", "Remove this job", "x", "primary")
+                : ""
     }${btn("assist-stop", working ? "Stop" : "Leave this one", "square")}</div>${queue.length ? `<p class="hint">${queue.length === 1 ? "1 more job waits" : queue.length + " more jobs wait"} behind this one.</p>` : ""}</section>`;
   }
   api.onProgress((id, now) => {
@@ -307,6 +352,14 @@ export function createAssist(ui) {
   });
   const actions = {
     "assist-setup": () => setup(),
+    async "assist-get"(name) {
+      const url = {
+        claude: "https://claude.com/chrome",
+        simplify: "https://simplify.jobs/copilot",
+      }[name];
+      if ((await api.open(url, "chrome")) !== true)
+        ui.problem("Couldn’t open Google Chrome.");
+    },
     "assist-review": review,
     async "assist-resume"() {
       const mine = run;
@@ -321,6 +374,16 @@ export function createAssist(ui) {
       done();
       if (step === "unsure") ui.asked(job);
       else ui.everyday(job);
+    },
+    "assist-gone"() {
+      const job = record();
+      update(job, { status: "Dismissed" });
+      Object.assign(
+        job,
+        logged(job, { at: day(), note: "The employer closed it." }),
+      );
+      ui.save();
+      done();
     },
     "assist-leave"() {
       record().opened = day();

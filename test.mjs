@@ -754,7 +754,7 @@ Sources:
     ["jobs", "Developer"],
     ["people", "Recruiter"],
   ]) {
-    if (k === "people") await click("nav:Outreach");
+    await click(k === "people" ? "nav:Outreach" : "nav:Applications");
     await click("edit:" + k);
     // A new role has not been applied to until someone says so.
     if (k === "jobs") {

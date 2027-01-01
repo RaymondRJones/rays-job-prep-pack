@@ -11,9 +11,10 @@ const {
 } = require("electron");
 const fs = require("node:fs"),
   path = require("node:path");
-const { status, ask } = require("./agents.cjs");
+const { status, ask, find } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
 const { assistant } = require("./assist.cjs");
+const { boards } = require("./boards.cjs");
 const simplify = require("./simplify.cjs");
 const { updater } = require("./updates.cjs");
 const childProcess = require("node:child_process");
@@ -205,6 +206,42 @@ else
     });
     ipcMain.handle("updateReady", updates.ready);
     ipcMain.handle("updateCheck", updates.check);
+    const openJobs = boards({
+      fetch: (...args) => net.fetch(...args),
+      ...(automated && {
+        // "REAL" is for looking at the app by hand.
+        base: process.env.RAY_TEST_BOARDS?.replace(/^REAL$/, ""),
+        off: !process.env.RAY_TEST_BOARDS,
+      }),
+    });
+    ipcMain.handle("jobSearch", (_, want) => openJobs.search(want));
+    ipcMain.handle("jobLook", (_, link) => openJobs.look(link));
+    // What applying in everyday Chrome needs. Chrome keeps each extension in a
+    // folder named after it, inside every profile that has it.
+    ipcMain.handle("assistReady", () => {
+      const root = mac
+        ? path.join(
+            app.getPath("home"),
+            "Library/Application Support/Google/Chrome",
+          )
+        : path.join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/User Data");
+      let profiles = [];
+      try {
+        profiles = fs.readdirSync(root);
+      } catch {
+        // Chrome has never been opened here.
+      }
+      const has = (id) =>
+        profiles.some((p) =>
+          fs.existsSync(path.join(root, p, "Extensions", id)),
+        );
+      return {
+        claude: !!find("claude"),
+        chrome: !!findChrome(),
+        helper: has("fcoeoabgfenejglbffodgkkbkcdhcgfn"),
+        simplify: has("pbanhockgagggenencehbnadejlgchfc"),
+      };
+    });
     const applying = applier(dir, findChrome);
     app.on("before-quit", applying.close);
     const web = (link) =>
@@ -301,7 +338,7 @@ else
     );
     ipcMain.handle("simplifyConnect", (_, id) =>
       task(id, async (cwd, signal) => ({
-        status: await simplify.connect(signal),
+        status: await simplify.connect(signal, findChrome()),
       })),
     );
     ipcMain.handle("simplify", (_, step, input, config, id) =>

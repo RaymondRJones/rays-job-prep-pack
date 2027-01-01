@@ -15,7 +15,7 @@ import { modal, problem, toast } from "./messages.js";
 import { commit, go, render, undoable } from "./shell.js";
 import { data, drafts, reviewing, save, session, set } from "./state.js";
 
-export function createSuggestions({ product }) {
+export function createSuggestions({ apply, product }) {
   // Save openings the search found, as roles to decide on.
   function saveRoles(i, n) {
     const store = data,
@@ -240,6 +240,12 @@ export function createSuggestions({ product }) {
     },
     "save-role"(k, id) {
       saveRoles(Number(k), Number(id));
+    },
+    "role-apply"(k, id) {
+      const x = openings(session, Number(k))[id];
+      if (!duplicateOf({ ...x, id: "" }, data.jobs))
+        saveRoles(Number(k), Number(id));
+      apply([duplicateOf({ ...x, id: "" }, data.jobs).id]);
     },
     "save-roles"(k) {
       saveRoles(Number(k));

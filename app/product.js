@@ -15,6 +15,7 @@ import {
   openSuggestions,
   priorities,
   openings,
+  posted,
   quiet,
   reached,
   roleMatch,
@@ -338,17 +339,22 @@ export function createViews(ui) {
   }
   // Openings from a web search. Nothing is saved until someone picks it.
   function roles(s, i) {
-    const list = openings(s, i).map((x, n) => ({
+    const all = openings(s, i).map((x, n) => ({
       ...x,
       n,
       have: ui.known(x),
+      seen: x.channel ? ui.look(x.channel) : { open: null },
     }));
-    if (!list.length) return "";
+    if (!all.length) return "";
+    const list = all.filter((x) => x.seen.open !== false),
+      closed = all.length - list.length;
+    if (!list.length)
+      return `<section class="review"><h2>All ${closed} are already closed</h2><p>The AI found old postings. Apply lists jobs that are open right now.</p>${btn("nav:Apply", "See open jobs", "rocket", "primary")}</section>`;
     const fresh = list.filter((x) => !x.have);
-    return `<section class="review" aria-label="Roles found"><div class="row"><h2>${plural(list.length, "role")} found</h2>${fresh.length > 1 ? btn("save-roles:" + i, `Save all ${fresh.length}`, "plus") : ""}</div><p class="hint">AI found these on the web. Open a posting to check it is real and still open before you save it.</p>${list
+    return `<section class="review" aria-label="Roles found"><div class="row"><h2>${plural(list.length, "role")} found</h2>${fresh.length > 1 ? btn("save-roles:" + i, `Save all ${fresh.length}`, "plus") : ""}</div><p class="hint">${list.some((x) => x.seen === "checking") ? "Checking which ones are still open…" : closed ? `${plural(closed, "closed job was", "closed jobs were")} left out.` : ""}</p>${list
       .map(
         (x) =>
-          `<div class="suggestion"><div class="found"><div><b>${esc(x.name)}</b><p>${esc([x.company, place(x), x.posted && "Posted " + x.posted].filter(Boolean).join(" · "))}</p></div><div class="quick">${x.channel ? btn(`role-link:${i}:${x.n}`, "Open posting", "external-link") : ""}${x.have ? btn("show:jobs:" + x.have.id, x.have.status, "check", "link") : btn(`save-role:${i}:${x.n}`, "Save", "plus")}</div></div>${x.channel ? `<small>${esc(new URL(x.channel).hostname.replace(/^www\./, ""))}</small>` : "<small>No link given</small>"}${x.why ? `<p>${esc(x.why)}</p>` : ""}</div>`,
+          `<div class="suggestion"><div class="found"><div><b>${esc(x.name)}</b><p>${esc([x.company, place(x), x.seen.posted ? "Posted " + posted(x.seen.posted) : x.posted && "Posted " + x.posted].filter(Boolean).join(" · "))}</p></div><div class="quick">${x.channel ? btn(`role-link:${i}:${x.n}`, "Open posting", "external-link") : ""}${x.have ? btn("show:jobs:" + x.have.id, x.have.status, "check", "link") : btn(`save-role:${i}:${x.n}`, "Save", "plus")}${x.channel && (!x.have || x.have.status === "Saved") ? btn(`role-apply:${i}:${x.n}`, "Apply", "rocket", "primary") : ""}</div></div>${x.channel ? `<small>${esc(new URL(x.channel).hostname.replace(/^www\./, ""))}${x.seen.open ? " · Open now" : x.seen === "checking" ? "" : " · May be closed"}</small>` : "<small>No link given</small>"}${x.why ? `<p>${esc(x.why)}</p>` : ""}</div>`,
       )
       .join("")}</section>`;
   }

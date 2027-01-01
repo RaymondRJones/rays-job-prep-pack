@@ -21,6 +21,7 @@ import {
   icon,
   land,
   link,
+  lock,
   main,
   options,
   say,
@@ -31,7 +32,8 @@ import { createHistory } from "./history.js";
 import { createHub } from "./hub.js";
 import { createKeyboard } from "./keyboard.js";
 import { createList } from "./list.js";
-import { modal, notify, output, problem, toast } from "./messages.js";
+import { createLooks } from "./looks.js";
+import { closed, modal, notify, output, problem, toast } from "./messages.js";
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
@@ -47,6 +49,7 @@ import { createSettings } from "./settings.js";
 import {
   commit,
   drawn,
+  go,
   notices,
   pages,
   render,
@@ -84,6 +87,7 @@ dialog.onclose = () => {
   if (draft && Object.keys(drafts()).some((name) => name.startsWith(draft)))
     notify("Draft kept. Open it again to finish or discard it.");
 };
+const looks = createLooks({ render });
 const product = createViews({
   esc,
   icon,
@@ -102,6 +106,7 @@ const product = createViews({
   isAbout: (s, k, x) => isAbout(s, k, x),
   sessionRow: (s) => sessionRow(s),
   known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
+  look: (url) => looks.status(url),
   how: (x) => rates.note(x),
 });
 const rates = createRates({
@@ -144,6 +149,9 @@ const applying = createApply({
   update,
 });
 const assist = createAssist({
+  lock,
+  problem,
+  manual: (ids) => hub.manual(ids),
   esc,
   icon,
   btn,
@@ -153,7 +161,7 @@ const assist = createAssist({
   notify,
   save,
   render,
-  close: () => dialog.close(),
+  close: closed,
   link: (v) => link("jobs", v),
   page: () => page,
   data: () => data,
@@ -163,6 +171,9 @@ const assist = createAssist({
 });
 const hub = createHub({
   assist,
+  open: (page) => go(page),
+  useClaude: () =>
+    (state.config = { provider: "Claude Code", model: "claude-sonnet-5-5" }),
   esc,
   icon,
   btn,
@@ -181,7 +192,7 @@ const hub = createHub({
   applying,
   demo,
   prefs,
-  close: () => dialog.close(),
+  close: closed,
   dismiss: (x) => dismissRole(x),
   everyday: (id) => everyday(id),
   link: (v) => link("jobs", v),
@@ -215,7 +226,13 @@ const { generate, openSession } = createRuns({
   progress,
   redraw,
 });
-createSuggestions({ product });
+createSuggestions({
+  product,
+  apply: (ids) => {
+    go("Apply");
+    assist.begin(ids);
+  },
+});
 const stories = createStories({ configure, generate });
 const { markdown, conversation, enhance } = createConversation({
   configure,
@@ -248,6 +265,7 @@ const { change, dismissRole } = createChanges({
 });
 const { edit, keep } = createEditor({ rates, sessionRow, show, start, write });
 const { everyday, asked } = createSubmitted({
+  assist,
   applying,
   change,
   edit,

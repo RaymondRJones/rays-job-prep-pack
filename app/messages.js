@@ -35,6 +35,14 @@ export function hide() {
 export const notify = (...message) =>
   buttons.length ? waiting.push(message) : toast(...message);
 export const problem = (msg) => toast(msg, [], 9000);
+// Closes the dialog and waits until everything that listens for it has run.
+// An application started before that would be ended by the late event.
+export const closed = () =>
+  new Promise((done) => {
+    if (!dialog.open) return done();
+    dialog.addEventListener("close", () => done(), { once: true });
+    dialog.close();
+  });
 // Messages belong to the workspace they came from.
 export function forget() {
   waiting = [];
