@@ -25,6 +25,8 @@ export function createPalette() {
       .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
       .filter((_, j) => !retired.includes(j) && j !== 9),
     ["linkedin", "Open my LinkedIn", "external-link"],
+    ["assist-setup", "My details for applications", "list-checks"],
+    ["answers", "Saved answers", "list-checks"],
     ["config", "Choose AI agent", "cpu"],
     ["usage", "AI usage", "gauge"],
     ["backup", "Local data and backups", "database"],

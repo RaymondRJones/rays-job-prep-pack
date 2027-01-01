@@ -57,6 +57,8 @@ const filling =
 4. Show the person what you see. Take a screenshot when the form has loaded. When everything is filled in, scroll to the top and take screenshots of each page of the form from top to bottom, up to eight, without filling in anything in between. ${plainly}
 Where answers come from:
 - Use only the facts you were given and what Simplify filled in from the person's own profile. A standing or saved answer applies when the question means the same thing, even in other words. Watch for questions that only look alike, such as being authorized now and needing sponsorship later.
+- Standing answers are what the person checked last, so they win. When Simplify, a saved answer or the resume says something else, such as another name, email or phone number, replace it on the form with the standing answer.
+- Put the name to use on applications in every name field, split into first and last name if the form does. Use the full legal name only where the form asks for a legal name, or when it is the only one you have.
 - Never guess. Put anything you cannot answer in "missing". That always includes work authorization, sponsorship, legal agreements, criminal history, clearance, pay, start date and personal characteristics, unless a standing or saved answer covers it or Simplify filled it in.
 - For a question that asks for an example, a project or a motivation, write a draft from the stories, resume and job description, in first person, plain words and within the form's limit. Claim nothing those do not say. That includes lessons, habits, motives and feelings: leave out sentences such as it taught me or I enjoy unless the story says so. Keep the team's work separate from the person's. Fill it in and list it with the source Draft.
 - If a question says it must be answered without AI, put it in "missing" and say so.
@@ -67,7 +69,7 @@ Agreements:
 - Leave marketing messages off unless the standing answers say Yes.
 Never create an account, type a password or a code, or solve a CAPTCHA. If the page needs one, stop with that status.
 Never submit, and never press a button that could submit, until you are told that the person approved it.
-Reply with {"status":"ready, signin, captcha, closed, nochrome or failed","note":"one sentence, if something needs the person","fields":[{"question":"","value":"what the form shows","source":"Simplify, Standing, Saved, Resume, Story, Job or Draft"}],"missing":[{"question":"","options":["each choice, if it has them"],"required":true or false,"long":true or false,"about":"legalName, address, authorized, sponsor, noncompete, relocate, start, pay, privacy, interviewAi or marketing when the question is about exactly that, otherwise empty"}],"agreed":["what was accepted"]}. List every field you filled in or checked, in form order.`;
+Reply with {"status":"ready, signin, captcha, closed, nochrome or failed","note":"one sentence, if something needs the person","fields":[{"question":"","value":"what the form shows","source":"Simplify, Standing, Saved, Resume, Story, Job or Draft"}],"missing":[{"question":"","options":["each choice, if it has them"],"required":true or false,"long":true or false,"about":"preferredName, legalName, email, phone, website, address, authorized, sponsor, noncompete, relocate, start, pay, privacy, interviewAi or marketing when the question is about exactly that, otherwise empty"}],"agreed":["what was accepted"]}. List every field you filled in or checked, in form order.`;
 
 const text = (v, max = 500) =>
   ["string", "number", "boolean"].includes(typeof v)

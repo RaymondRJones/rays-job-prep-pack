@@ -175,6 +175,44 @@ export function linkedinUrl(text) {
   )?.[1];
   return name ? "https://www.linkedin.com/in/" + name + "/" : "";
 }
+// Contact details a resume or LinkedIn text states, without guessing. The name
+// is only taken when the first line is nothing else.
+export function contactFrom(resume = "", profile = "", linkedin = "") {
+  const both = resume + "\n" + profile,
+    find = (test) => both.match(test)?.[0] ?? "";
+  const name = (text) => {
+    const line =
+      clean(text)
+        .split("\n")
+        .find((x) => x.trim())
+        ?.trim() ?? "";
+    const only = line.split(/[|,\t•·]/)[0].trim();
+    if (
+      !/^\p{L}[\p{L}.'’-]*( \p{L}[\p{L}.'’-]*){1,3}$/u.test(only) ||
+      /\b(resume|curriculum|vitae|cv|profile|contact|engineer|developer|manager|designer|analyst|senior|software|summary|experience)\b/i.test(
+        only,
+      )
+    )
+      return "";
+    return /\p{Ll}/u.test(only)
+      ? only
+      : only
+          .toLowerCase()
+          .replace(/(?<![\p{L}'’])\p{L}|(?<=['’-])\p{L}/gu, (c) =>
+            c.toUpperCase(),
+          );
+  };
+  return {
+    preferredName: name(resume) || name(profile),
+    email: find(/[\w.+-]+@[\w-]+(\.[\w-]+)+/),
+    // Long enough for a phone number, and not a range of years.
+    phone: find(
+      /(?<![\w/.-])(\+\d{1,3}[ .-]?)?(\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])/,
+    ),
+    linkedin: linkedin || linkedinUrl(both),
+    website: find(/(https?:\/\/)?(www\.)?github\.com\/[\w-]+/i),
+  };
+}
 
 const sections =
   /^(professional |work |technical |relevant |core |selected )?(summary|profile|about( me)?|objective|experience|employment( history)?|work history|education|skills|projects|certifications?|awards|publications|volunteering|volunteer experience|languages|interests|competencies|leadership)( (and|&) \w+)?:?$/i;

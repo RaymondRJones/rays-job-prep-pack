@@ -288,6 +288,8 @@ function person(me, wants) {
       .join(", "),
     standing: {
       legalName: name,
+      email: text(me.email),
+      phone: text(me.phone),
       address: text(me.address) ? street.join(", ") : "",
       authorized: yes(me.work_auth_us),
       sponsor: yes(me.sponsorship),

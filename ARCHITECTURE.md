@@ -19,29 +19,30 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 
 Everything else in `app` runs in the page.
 
-| File                                                             | What it does                                                                                                                |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `ui.js`                                                          | Entry point. Creates each feature, connects them and lists the pages                                                        |
-| `state.js`                                                       | The open workspace and what is on screen. The only file that changes those values                                           |
-| `actions.js`                                                     | Clicks and forms                                                                                                            |
-| `dom.js`, `messages.js`, `shell.js`                              | Markup helpers, messages and dialogs, the sidebar and drawing a page                                                        |
-| `data.js`, `records.js`, `backup.js`                             | Fixed lists and prompts, rules about records, and backup checks. No page access                                             |
-| `overview.js`, `rates.js`                                        | Overview, and Response rates                                                                                                |
-| `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach                                                                                                   |
-| `outreach.js`, `submitted.js`                                    | Messages to contacts, and recording a submitted application                                                                 |
-| `sent.js`                                                        | What was sent with an application                                                                                           |
-| `phone.js`                                                       | Adding phones, and answering them with what `hub.js` allows                                                                 |
-| `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                                   |
-| `hub.js`, `assist.js`, `apply.js`, `answers.js`, `looks.js`      | The Apply page, My details, whether a job is still open and the review before sending, filling in a form, and saved answers |
-| `tools.js`, `agent.js`, `runs.js`, `progress.js`                 | AI tools, choosing an agent, sending and queueing sessions, and live progress                                               |
-| `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                                    |
-| `stories.js`                                                     | Stories, their scores and which questions they cover                                                                        |
-| `voice.js`, `voice-capture.js`, `voice-worker.js`                | Speaking into a text box and reading aloud, hearing the microphone, and turning sound into text                             |
-| `profile.js`, `documents.js`, `resume.js`, `viewer.js`           | Profile, and reading and showing resumes                                                                                    |
-| `resumes.js`                                                     | Resume versions, and which roles use them                                                                                   |
-| `schedules.js`                                                   | Sessions that start at set times while the app is open                                                                      |
-| `settings.js`, `updates.js`, `report.js`                         | Local data, the new version notice and Report a problem                                                                     |
-| `palette.js`, `keyboard.js`, `reminders.js`                      | Search, shortcuts and desktop notifications                                                                                 |
+| File                                                             | What it does                                                                                                    |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `ui.js`                                                          | Entry point. Creates each feature, connects them and lists the pages                                            |
+| `state.js`                                                       | The open workspace and what is on screen. The only file that changes those values                               |
+| `actions.js`                                                     | Clicks and forms                                                                                                |
+| `dom.js`, `messages.js`, `shell.js`                              | Markup helpers, messages and dialogs, the sidebar and drawing a page                                            |
+| `data.js`, `records.js`, `backup.js`                             | Fixed lists and prompts, rules about records, and backup checks. No page access                                 |
+| `overview.js`, `rates.js`                                        | Overview, and Response rates                                                                                    |
+| `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach                                                                                       |
+| `outreach.js`, `submitted.js`                                    | Messages to contacts, and recording a submitted application                                                     |
+| `sent.js`                                                        | What was sent with an application                                                                               |
+| `phone.js`                                                       | Adding phones, and answering them with what `hub.js` allows                                                     |
+| `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                       |
+| `hub.js`, `assist.js`, `apply.js`, `answers.js`, `looks.js`      | The Apply page, whether a job is still open and the review before sending, filling in a form, and saved answers |
+| `details.js`                                                     | My details, by hand, from the resume or by asking the AI agent                                                  |
+| `tools.js`, `agent.js`, `runs.js`, `progress.js`                 | AI tools, choosing an agent, sending and queueing sessions, and live progress                                   |
+| `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                        |
+| `stories.js`                                                     | Stories, their scores and which questions they cover                                                            |
+| `voice.js`, `voice-capture.js`, `voice-worker.js`                | Speaking into a text box and reading aloud, hearing the microphone, and turning sound into text                 |
+| `profile.js`, `documents.js`, `resume.js`, `viewer.js`           | Profile, and reading and showing resumes                                                                        |
+| `resumes.js`                                                     | Resume versions, and which roles use them                                                                       |
+| `schedules.js`                                                   | Sessions that start at set times while the app is open                                                          |
+| `settings.js`, `updates.js`, `report.js`                         | Local data, the new version notice and Report a problem                                                         |
+| `palette.js`, `keyboard.js`, `reminders.js`                      | Search, shortcuts and desktop notifications                                                                     |
 
 `app/phone` is the page a phone opens. It runs on the phone, served by the relay in `relay`, and shares only `link.mjs` with the app. See [relay/README.md](relay/README.md).
 
