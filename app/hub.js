@@ -169,15 +169,15 @@ export function createHub(ui) {
       return `<section class="connect"><h2>Install Claude Code first</h2><p>It fills in the applications for you, with your own Claude account.</p><div class="quick">${btn("config", "Set up Claude Code", "cpu", "primary")}</div></section>`;
     return `<section class="connect next"><div class="row"><div><h2>${link === "signin" ? "Next: sign in to Simplify" : "Next: connect Simplify"}</h2><p>Fills in your resume, contact details and work status, so applications do not ask you. Free.</p></div>${btn("hub-connect", link === "signin" ? "Sign in with Chrome" : "Connect with Chrome", "plug-zap", "primary")}</div><details><summary>What happens</summary><p>Chrome opens Simplify’s sign-in page, and a small window stays open until you are done. This uses Simplify’s official connector for Claude Code, only to read. You can leave <b>Apply and update your profile</b> unticked. RayJobPrep never uses Simplify’s paid Autopilot.</p><p>If it does not open, run these in a terminal, then ${btn("hub-check", "check again", "", "link")}.</p><code>claude mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user</code><code>claude mcp login simplify</code></details></section>`;
   }
-  function fromPhone() {
-    const list = ready().filter(isPicked);
+  function fromPhone(open) {
+    const list = open.filter(isPicked);
     return list.length
       ? `<section class="connect lucky"><div class="row"><div><h2>From your phone</h2><p>${plural(list.length, "job")} you picked ${list.length === 1 ? "is" : "are"} ready to open.</p></div>${btn("hub-phone", "Apply to " + plural(list.length, "job"), "smartphone")}</div></section>`
       : "";
   }
-  function lucky() {
+  function lucky(open) {
     if (!link || link === "checking") return "";
-    if (!ready().length && link !== "connected") return "";
+    if (!open.length && link !== "connected") return "";
     const { by, title, years, stack } = aim();
     return `<section class="connect lucky"><div class="row"><div><h2>Pick a job for me</h2><p>RayJobPrep picks one at random from the jobs that fit, fills in the application and asks you before it is sent.</p></div>${btn("hub-lucky", "Pick one and apply", "dices", "primary")}</div>${
       link === "connected"
@@ -240,8 +240,8 @@ export function createHub(ui) {
       (problemText
         ? `<div class="notice warn">${esc(problemText)}${btn("hub-clear", "Dismiss")}</div>`
         : "") +
-      fromPhone() +
-      lucky() +
+      fromPhone(list) +
+      lucky(list) +
       pending() +
       `<section class="review"><div class="row"><h2>Open jobs</h2>${searching ? "<small>Checking company job boards…</small>" : board().checked ? `<small>${board().checked.toLocaleString("en-US")} jobs at ${board().companies} companies checked ${esc(ago(board().at).toLowerCase())}</small>` : ""}</div>${
         list.length

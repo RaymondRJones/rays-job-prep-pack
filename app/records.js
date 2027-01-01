@@ -73,11 +73,24 @@ export const daysSince = (d) =>
   Math.round((Date.parse(day()) - Date.parse(d)) / 86400000);
 
 // Duplicates
-const plain = (text) =>
+// Every offered job is compared with every record, so the same few texts are
+// worked out again and again. Keep the answers.
+function remember(work) {
+  const known = new Map();
+  return (text) => {
+    if (!known.has(text)) {
+      if (known.size >= 5000) known.clear();
+      known.set(text, work(text));
+    }
+    return known.get(text);
+  };
+}
+const plain = remember((text) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}+#]+/gu, " ")
-    .trim();
+    .trim(),
+);
 export const company = (text) =>
   plain(text)
     .replace(/ (inc|llc|ltd|corp|gmbh)$/, "")
@@ -93,7 +106,7 @@ function address(text) {
 // The same posting often arrives with different tracking parameters.
 export const onSimplify = (link) =>
   /(^|\.)simplify\.jobs$/.test(linkKey(link).split(/[/?#:]/)[0]);
-export function linkKey(text) {
+export const linkKey = remember((text) => {
   const url = address(text);
   if (!url) return "";
   const params = [...url.searchParams]
@@ -107,7 +120,7 @@ export function linkKey(text) {
     (params && "?" + params) +
     (/^#!?\//.test(url.hash) ? url.hash : "")
   );
-}
+});
 const host = (key) => key.split(/[/?#]/)[0];
 const roleKey = (x) =>
   company(x.company ?? "") && plain(x.name ?? "")
