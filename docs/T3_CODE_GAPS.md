@@ -9,7 +9,7 @@ Compared January 1, 2027, by reading code and documentation. Neither app was run
 
 T3 Code manages coding agents across many repositories and devices. RayJobPrep runs agents for one person's job search. A T3 Code feature is listed as a gap only if it helps that person find, apply for or prepare for a job.
 
-**Done on this branch:** #1, #3, #5, the repository clean-up and the missing follow-up. Their rows describe the app before the change.
+**Done on this branch:** #1, #3, #4, #5, the repository clean-up and the missing follow-up. Their rows describe the app before the change.
 
 Effort is a rough size: **S** touches one or two files, **M** adds a feature module or a saved field, **L** changes how the app runs.
 
@@ -20,7 +20,7 @@ Effort is a rough size: **S** touches one or two files, **M** adds a feature mod
 | 1   | **Record of what was sent** (done)        | After Claude submits a form, the role keeps a confirmation and what was agreed to. The full list of answers, the resume version and the steps Claude took are dropped (`app/assist.js`, job fields in `app/backup.js`) | Saves each tool step in the thread ([activity log][composer])                                                    | Save the approved answers, the resume text used and a short step list on the role. Show it before an interview                                                         | M      |
 | 2   | **Interview practice**                    | Mock interview, Interview prep and Design review still exist but are hidden: `retired = [2, 4, 5]` in `app/data.js`. Only Stories covers interviews                                                                    | Not a T3 Code feature. Included because it is the largest gap for engineers                                      | Bring them back as one **Interview** page per role, using its posting, research and stories. Add coding rounds                                                         | M      |
 | 3   | **Applications survive a restart** (done) | The list of jobs waiting to be filled in is only in memory (`queue` in `app/assist.js`). Closing the app loses it, though the roles stay Saved                                                                         | Resumes supported threads after a crash or update, and never one that waits for approval ([updating][updating])  | Save the waiting list. On launch, offer to continue. Never repeat a submission by itself                                                                               | M      |
-| 4   | **Computer stays awake**                  | Nothing prevents sleep while a form is filled in, which may take up to 20 minutes                                                                                                                                      | Keeps the computer awake while agents work ([diagnostics][diagnostics])                                          | Electron `powerSaveBlocker` while a session or application runs                                                                                                        | S      |
+| 4   | **Computer stays awake** (done)           | Nothing prevents sleep while a form is filled in, which may take up to 20 minutes                                                                                                                                      | Keeps the computer awake while agents work ([diagnostics][diagnostics])                                          | Electron `powerSaveBlocker` while a session or application runs                                                                                                        | S      |
 | 5   | **Usage and limits** (done)               | Agent results are read for their text only. A limit shows as an error, and the rest of a queue stops                                                                                                                   | Shows tokens, cost, remaining quota and reset time, and can resume at reset ([usage][usage], [threads][threads]) | Save the usage that the agents report per session. Show a total per tool. Keep a queue paused after a limit instead of failing it                                      | M      |
 | 6   | **Check the AI's advice**                 | Tests use pretend agents with canned answers. They prove the app works, not that the advice is good                                                                                                                    | Runs prompts against real models with saved cases ([evals][evals])                                               | A few invented resumes and postings. Check for made-up facts, obeying instructions hidden in a posting, and tables the app can read. Run by hand, since it costs usage | M      |
 
@@ -95,10 +95,9 @@ All done:
 
 ## Suggested order
 
-1. #4, which is small and protects long applications.
-2. #2, the biggest gain for engineers.
-3. #6, before changing more prompts.
-4. #8, then #7, so scheduled results have a place to go.
+1. #2, the biggest gain for engineers.
+2. #6, before changing more prompts.
+3. #8, then #7, so scheduled results have a place to go.
 
 [composer]: https://github.com/pingdotgg/t3code/blob/3167f189774be4ee090182b67bdd43b5382c7188/docs/user/composer.md
 [updating]: https://github.com/pingdotgg/t3code/blob/3167f189774be4ee090182b67bdd43b5382c7188/docs/user/updating.md

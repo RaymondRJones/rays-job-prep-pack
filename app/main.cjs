@@ -7,6 +7,7 @@ const {
   dialog,
   nativeTheme,
   net,
+  powerSaveBlocker,
   shell,
 } = require("electron");
 const fs = require("node:fs"),
@@ -96,6 +97,18 @@ async function openChrome(url) {
   }
 }
 const tasks = new Map();
+// A sleeping computer stops an agent halfway through a form. The screen may
+// still turn off, and closing a laptop still puts it to sleep.
+let working = 0,
+  blocker;
+async function stayAwake(work) {
+  if (!working++) blocker = powerSaveBlocker.start("prevent-app-suspension");
+  try {
+    return await work();
+  } finally {
+    if (!--working) powerSaveBlocker.stop(blocker);
+  }
+}
 const { workspace, restore } = require("./storage.cjs");
 app.setName("RayJobPrep");
 // Data stays in the folder the app used before it was renamed.
@@ -344,7 +357,7 @@ else
             "rayjobprep-" + require("node:crypto").randomUUID() + "-",
           ),
         );
-        return await step(cwd, controller.signal).finally(() =>
+        return await stayAwake(() => step(cwd, controller.signal)).finally(() =>
           fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
         );
       } catch (e) {
@@ -373,12 +386,16 @@ else
       (run) =>
       async (_, ...args) => {
         if (!automated || process.env.RAY_TEST_CHROME) await wakeChrome();
-        return run(...args);
+        return stayAwake(() => run(...args));
       };
     ipcMain.handle("assistFind", awake(assist.find));
     ipcMain.handle("assistFill", awake(assist.fill));
-    ipcMain.handle("assistResume", (_, id) => assist.resume(id));
-    ipcMain.handle("assistSubmit", (_, ...args) => assist.submit(...args));
+    ipcMain.handle("assistResume", (_, id) =>
+      stayAwake(() => assist.resume(id)),
+    );
+    ipcMain.handle("assistSubmit", (_, ...args) =>
+      stayAwake(() => assist.submit(...args)),
+    );
     ipcMain.handle("assistStop", (_, id) => assist.stop(id));
     ipcMain.handle("simplifyStatus", () =>
       simplify.status().catch(() => "failed"),
