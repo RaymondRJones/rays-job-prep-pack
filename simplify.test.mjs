@@ -29,7 +29,7 @@ else if(a==="mcp get simplify"){if(w.link==="missing"){console.error("No MCP ser
 say("simplify:\\n  Status: "+(w.link==="connected"?"✔ Connected":"! Needs authentication")+"\\n  URL: https://mcp.simplify.jobs/mcp")}
 else if(a.startsWith("mcp add")){note({add:args});put({link:"signin"})}
 else if(a.startsWith("mcp login")){note({login:args});put({link:"connected"})}
-else if(a.includes("stream-json")){const input=fs.readFileSync(0,"utf8");
+else if(fs.existsSync("simplify.json")){const input=fs.readFileSync(0,"utf8");
 const config=JSON.parse(fs.readFileSync("simplify.json","utf8"));
 note({tools:args[args.indexOf("--allowedTools")+1],args:a,input,url:config.mcpServers.simplify.url});
 say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connected"}]});
@@ -45,7 +45,7 @@ use("auto_apply_to_job",{job_id:id});
 if(r==="crash")process.exit(1);
 end(r)}
 else if(input.includes("get_application_status"))end(w.status)}
-else if(a.startsWith("-p")){fs.readFileSync(0);say({is_error:false,result:w.review})}`,
+else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false,result:w.review})}`,
 );
 const windows = process.platform === "win32";
 const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;

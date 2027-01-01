@@ -17,7 +17,7 @@ if(a==="auth status")console.log(JSON.stringify({loggedIn:true}));
 else if(a.startsWith("-p")){const input=fs.readFileSync(0,"utf8");fs.appendFileSync(${JSON.stringify(log)},input+"\\n");
 const qs=JSON.parse(input).questions;
 const say={"Years of Python":"Lots","Preferred name":"Ray","Why do you want this role?":"I have built pricing systems."};
-console.log(JSON.stringify({is_error:false,result:"Here you go: "+JSON.stringify(qs.map(q=>({key:q.key,answer:say[q.question]||"",basis:"Resume"})))}))}`,
+console.log(JSON.stringify({type:"result",is_error:false,result:"Here you go: "+JSON.stringify(qs.map(q=>({key:q.key,answer:say[q.question]||"",basis:"Resume"})))}))}`,
 );
 const windows = process.platform === "win32";
 const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;
