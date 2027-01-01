@@ -32,7 +32,7 @@ export function createProfile({
       ) +
       `<form id="profile" class="stack"><div class="pair"><div class="source">${paper("Resume", "resume", value("resume"), "Paste your resume or import a file.")}<div class="row"><small data-count="resume"></small>${btn("copyResume", "Copy", "copy", "link")}</div>${upload("resume", "resume")}</div>
  <div class="source">${field("Target role", "target", value("target"), "text", 'placeholder="For example, Senior Backend Engineer"')}${field("LinkedIn link", "linkedin", value("linkedin"), "text", 'placeholder="linkedin.com/in/your-name"')}${paper("LinkedIn profile", "profile", value("profile"), "Paste your headline, About section and experience.")}<div class="row"><small data-count="profile"></small></div>${upload("profile", "LinkedIn PDF")}${linkedinHelp()}</div></div>
- <footer>${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">${starting() ? "Save and continue" : "Save profile"}</button></footer></form>`
+ <footer>${btn("assist-setup", "Standard answers", "list-checks")}${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">${starting() ? "Save and continue" : "Save profile"}</button></footer></form>`
     );
   }
   function profileState() {

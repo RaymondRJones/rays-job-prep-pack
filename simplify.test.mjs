@@ -32,6 +32,16 @@ else if(a.startsWith("mcp login")){
 // The real one refuses to sign in without a terminal.
 if(!process.stdin.isTTY){note({refused:args});process.exit(1)}
 note({login:args});put({link:"connected"});setTimeout(()=>{},60000)}
+else if(a.includes("--chrome")){
+// Works in Chrome: one process per step, and more messages can follow.
+let rest="";process.stdin.setEncoding("utf8").on("data",(d)=>{const all=(rest+d).split("\\n");rest=all.pop();
+for(const line of all){const text=JSON.parse(line).message.content,w=JSON.parse(fs.readFileSync(file,"utf8"));
+note({chrome:args,input:text});
+const reply=(v)=>say({type:"result",is_error:false,result:JSON.stringify(v)});
+say({type:"assistant",message:{content:[{type:"tool_use",name:"mcp__claude-in-chrome__form_input",input:{}}]}});
+if(/approved submitting/.test(text)){if(w.send==="crash")process.exit(1);reply(w.send)}
+else if(/finished that step/.test(text))reply(w.form);
+else{const v=JSON.parse(text);v.url?reply(w.form):reply(v.company==="Hooli"?{url:""}:{url:"https://jobs.example.com/"+v.company,description:"Run our platform",limits:["No visa sponsorship"]})}}})}
 else if(fs.existsSync("simplify.json")){const input=fs.readFileSync(0,"utf8");
 const config=JSON.parse(fs.readFileSync("simplify.json","utf8"));
 note({tools:args[args.indexOf("--allowedTools")+1],args:a,input,url:config.mcpServers.simplify.url});
@@ -39,7 +49,8 @@ say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connecte
 const use=(name,input,out)=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 if(out!==undefined)say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
 const end=(v)=>say({type:"result",subtype:"success",is_error:false,result:"Here it is:\\n\`\`\`json\\n"+JSON.stringify(v)+"\\n\`\`\`"});
-if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
+if(input.startsWith("Call get_job")){use("get_job",{},JSON.stringify({description:"<p>Keep the platform up.</p><ul><li>Go</li></ul>"}));end({})}
+else if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
 else if(input.includes("Job Tracker"))end(w.tracker);
 else process.exit(1)}
 else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false,result:w.review})}`,
@@ -146,42 +157,114 @@ try {
   assert.match(search.tools, /mcp__simplify__search_jobs/);
   assert.match(search.args, /--tools {2}--restricted .*--strict-mcp-config/);
   assert.equal(search.url, "https://mcp.simplify.jobs/mcp");
-  assert.equal(await p.locator("[data-job]:checked").count(), 8);
+  // Nothing is ticked for anyone.
+  assert.equal(await p.locator("[data-job]:checked").count(), 0);
   assert.equal((await jobs()).length, 0);
   await shot("matches");
 
-  // Several open in everyday Chrome, five at a time, and none counts as applied.
+  // Standard answers are asked once, before the first application.
+  const missing = (question, more = {}) => ({
+    ...{ question, options: [], required: true, long: false },
+    ...more,
+  });
+  const ready = {
+    status: "ready",
+    fields: [
+      { question: "First name", value: "Ray", source: "Simplify" },
+      { question: "Proudest project?", value: "I moved it.", source: "Draft" },
+    ],
+    missing: [missing("Clearance?", { options: ["Yes", "No"] })],
+    agreed: ["Privacy policy"],
+  };
+  set({ form: ready, send: { submitted: true, confirmation: "Thank you" } });
+  await p.locator('[data-job="all"]').check();
   await click("hub-apply");
   const ask = p.locator("dialog");
   await ask.getByText("Apply to 5 jobs?").waitFor();
   assert.match(await ask.innerText(), /The other 2 stay in the list/);
-  assert.deepEqual(await tabs(), []);
   await shot("confirm");
-  await p.locator("dialog .primary").click();
-  await p.getByText("In progress").waitFor();
-  assert.deepEqual(await tabs(), [0, 1, 2, 3, 4].map(link));
+  await ask.locator(".primary").click();
+  await ask.getByText("Your standard answers").waitFor();
+  await ask.locator("[name=authorized]").selectOption("Yes");
+  await ask.locator("[name=privacy]").selectOption("Always accept");
+  await ask.locator(".primary").click();
+  await ask.getByText("Send this to Globex?").waitFor();
+  const chrome = () => calls().filter((c) => c.chrome);
+  // The description tells two jobs with the same title apart.
+  assert.match(chrome()[0].input, /Keep the platform up/);
+  // The step that searches the web gets nothing personal.
+  assert.match(chrome()[0].chrome.join(" "), /--tools WebSearch/);
+  assert.doesNotMatch(chrome()[0].input, /standing|resume|stories/);
+  assert.doesNotMatch(chrome()[1].chrome.join(" "), /WebSearch/);
+  assert.match(chrome()[1].input, /authorized to work.*Always accept/);
+  const text = await ask.innerText();
+  assert.match(text, /No visa sponsorship/);
+  assert.match(text, /Privacy policy/);
+  await shot("review");
+  // A missing answer has to be given before anything can be sent.
+  await ask.locator(".primary").click();
+  assert.ok(!calls().some((c) => /approved submitting/.test(c.input ?? "")));
+  await ask.locator("[name=m0]").selectOption("No");
+  await ask.locator("[name=f1]").fill("I moved 14 services.");
+  await ask.locator(".primary").click();
   let all = await jobs();
   const at = (name) => all.find((x) => x.company === name);
-  assert.equal(all.length, 5);
-  assert.ok(all.every((x) => x.status === "Saved" && x.opened));
-  // They are not offered again, and the others still are.
-  assert.equal(await p.locator('[aria-label*="at Globex"]').count(), 0);
-  await row("Wonka").waitFor();
-  await shot("progress");
-  await click("submitted:" + at("Globex").id);
-  await p.locator("dialog .primary").click();
-  await p.getByText("Globex moved to Applied").waitFor();
+  // The next one starts by itself, and remembers the answer.
+  await ask.getByText("Send this to Initech?").waitFor();
+  const sends = () =>
+    calls().filter((c) => /approved submitting/.test(c.input ?? ""));
+  assert.equal(sends().length, 1);
+  assert.match(sends()[0].input, /"Clearance\?","answer":"No"/);
+  assert.match(sends()[0].input, /I moved 14 services/);
+  assert.match(chrome().at(-1).input, /"Clearance\?","answer":"No"/);
   all = await jobs();
   assert.equal(at("Globex").status, "Applied");
-  assert.equal(at("Initech").status, "Saved");
+  assert.match(JSON.stringify(at("Globex").log), /Thank you.*Privacy policy/);
+  assert.match(at("Globex").notes, /Keep the platform up/);
+  assert.match(at("Globex").channel, /jobs\.example\.com/);
 
-  // One job opens at once and asks right away.
-  await row("Wonka").getByText("Apply", { exact: true }).click();
-  await p.getByText("Did you submit to Wonka?").waitFor();
-  assert.deepEqual((await tabs()).slice(5), [link(5)]);
+  // The form can still need something. That was not sent, so it can go again.
+  set({ send: { submitted: false, missing: [missing("ZIP code?")] } });
+  await ask.locator("[name=m0]").selectOption("No");
+  await ask.locator(".primary").click();
+  await p.getByText("needs something else before").waitFor();
+  await click("assist-review");
+  set({ send: "crash" });
+  await ask.locator("[name=m0]").fill("94105");
+  await ask.locator(".primary").click();
+  // When it is unclear, it says so and never sends it again by itself.
+  await p.getByText("It may have been sent").waitFor();
+  assert.equal(sends().length, 3);
+  await shot("unsure");
+  set({ send: { submitted: true }, form: { status: "signin" } });
+  await click("assist-open");
+  await p.getByText("Did you submit to Initech?").waitFor();
   await p.getByText("Not yet", { exact: true }).click();
 
-  // A saved match never goes through the automated window.
+  // The person signs in, and Claude carries on in the same tab.
+  await p.getByText("needs you to sign in").waitFor();
+  set({ form: { ...ready, missing: [] } });
+  await click("assist-resume");
+  await ask.getByText("Send this to Umbrella?").waitFor();
+  await ask.getByText("Finish it myself in Chrome").click();
+  // A job that is not on the employer's site opens for the person instead.
+  await p.getByText("could not find this job").waitFor();
+  assert.deepEqual(await tabs(), []);
+  await click("assist-open");
+  await p.getByText("Did you submit to Hooli?").waitFor();
+  assert.deepEqual(await tabs(), [link(3)]);
+  await p.getByText("Not yet", { exact: true }).click();
+  await ask.getByText("Send this to Stark?").waitFor();
+  await ask.locator(".primary").click();
+  await p.getByText("Applied to Stark").waitFor();
+  assert.equal(await p.locator(".assist").count(), 0);
+  all = await jobs();
+  for (const name of ["Initech", "Umbrella", "Hooli"])
+    assert.ok(at(name).status === "Saved" && at(name).opened, name);
+  await row("Wonka").waitFor();
+  await shot("progress");
+
+  // The automated window never opens Simplify's own pages.
   assert.match(
     (await p.evaluate((url) => api.applyStart(url), link(9))).error,
     /everyday Chrome/,
@@ -229,10 +312,9 @@ try {
   all = await jobs();
   assert.ok(!at("Soylent") && !at("Tyrell"));
   await p.locator("dialog .primary").click();
-  await p.getByText(`Did you submit to ${other}?`).waitFor();
-  assert.equal((await tabs()).length, 7);
-  await p.getByText("Yes, submitted").click();
-  await p.getByText(other + " moved to Applied").waitFor();
+  await ask.getByText(`Send this to ${other}?`).waitFor();
+  await ask.locator(".primary").click();
+  await p.getByText("Applied to " + other).waitFor();
   all = await jobs();
   assert.equal(at(other).status, "Applied");
   // A job that does not fit is never picked.

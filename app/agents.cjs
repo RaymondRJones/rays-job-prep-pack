@@ -238,6 +238,50 @@ function environment(file) {
     Object.entries(process.env).filter(([k]) => keys.has(k.toUpperCase())),
   );
 }
+// Starts a command-line tool, and returns how to stop it with its helpers.
+function launch(file, args, cwd) {
+  const shim = file.endsWith(".cmd");
+  const options = {
+    cwd,
+    env: environment(file),
+    windowsHide: true,
+    detached: !windows,
+  };
+  // Only fixed flags and validated model IDs go through npm's Windows shim.
+  // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
+  if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
+    throw Error("Invalid CLI path or flags.");
+  const child = shim
+    ? spawn(
+        path.join(process.env.SystemRoot, "System32", "cmd.exe"),
+        [
+          "/d",
+          "/v:off",
+          "/s",
+          "/c",
+          '"' + [file, ...args].map((a) => '"' + a + '"').join(" ") + '"',
+        ],
+        { ...options, windowsVerbatimArguments: true },
+      )
+    : spawn(file, args, options);
+  // The CLIs start helper processes, so stop the whole tree.
+  const stop = () => {
+    if (!windows) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      return;
+    }
+    spawn(
+      process.env.SystemRoot + "\\System32\\taskkill.exe",
+      ["/pid", String(child.pid), "/T", "/F"],
+      { windowsHide: true },
+    ).on("error", () => child.kill());
+  };
+  return { child, stop };
+}
 function run(
   file,
   args,
@@ -250,52 +294,14 @@ function run(
   } = {},
 ) {
   return new Promise((resolve, reject) => {
-    const shim = file.endsWith(".cmd");
-    const options = {
-      cwd,
-      env: environment(file),
-      windowsHide: true,
-      detached: !windows,
-    };
-    // Only fixed flags and validated model IDs go through npm's Windows shim.
-    // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
-    if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
-      throw Error("Invalid CLI path or flags.");
-    const child = shim
-      ? spawn(
-          path.join(process.env.SystemRoot, "System32", "cmd.exe"),
-          [
-            "/d",
-            "/v:off",
-            "/s",
-            "/c",
-            '"' + [file, ...args].map((a) => '"' + a + '"').join(" ") + '"',
-          ],
-          { ...options, windowsVerbatimArguments: true },
-        )
-      : spawn(file, args, options);
+    const { child, stop: kill } = launch(file, args, cwd);
     let out = "",
       err = "",
       reason;
-    // The CLIs start helper processes, so stop the whole tree.
     const stop = (why) => {
       if (reason) return;
       reason = why;
-      if (!windows) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-        return;
-      }
-      spawn(
-        process.env.SystemRoot + "\\System32\\taskkill.exe",
-        ["/pid", String(child.pid), "/T", "/F"],
-        {
-          windowsHide: true,
-        },
-      ).on("error", () => child.kill());
+      kill();
     };
     const abort = () => stop("Stopped");
     const timer = setTimeout(
@@ -476,4 +482,4 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask, environment, find, run, lines };
+module.exports = { status, ask, environment, launch, find, run, lines };

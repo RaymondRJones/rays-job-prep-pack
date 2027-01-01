@@ -674,6 +674,20 @@ ins {
   margin-top: 8px;
   overflow-wrap: anywhere;
 }
+.assist {
+  max-width: 820px;
+  margin-bottom: 24px;
+}
+.assist .pending {
+  margin-bottom: 0;
+}
+.assist .pending > svg {
+  flex: none;
+  color: var(--green);
+}
+.sent-answers small {
+  display: block;
+}
 .lucky .row {
   gap: 16px;
 }

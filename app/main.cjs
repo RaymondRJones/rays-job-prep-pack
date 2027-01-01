@@ -13,6 +13,7 @@ const fs = require("node:fs"),
   path = require("node:path");
 const { status, ask } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
+const { assistant } = require("./assist.cjs");
 const simplify = require("./simplify.cjs");
 const { updater } = require("./updates.cjs");
 const childProcess = require("node:child_process");
@@ -283,6 +284,18 @@ else
         }),
       ),
     );
+    const assist = assistant(
+      path.join(dir, "agent-sessions"),
+      (id, progress) => {
+        if (!win.isDestroyed()) win.webContents.send("progress", id, progress);
+      },
+    );
+    app.on("before-quit", assist.close);
+    ipcMain.handle("assistFind", (_, ...args) => assist.find(...args));
+    ipcMain.handle("assistFill", (_, ...args) => assist.fill(...args));
+    ipcMain.handle("assistResume", (_, id) => assist.resume(id));
+    ipcMain.handle("assistSubmit", (_, ...args) => assist.submit(...args));
+    ipcMain.handle("assistStop", (_, id) => assist.stop(id));
     ipcMain.handle("simplifyStatus", () =>
       simplify.status().catch(() => "failed"),
     );

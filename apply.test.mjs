@@ -257,7 +257,13 @@ try {
     await fill("channel", url(company));
     await p.locator("dialog .primary").click();
   }
+  // Without Claude Code, they open in the app's own Chrome window.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("simplifyStatus");
+    ipcMain.handle("simplifyStatus", () => "no-agent");
+  });
   await click("nav:Apply");
+  await p.locator('[data-job="all"]').check();
   await p.getByText("2 of 2 selected").waitFor();
   const before = sent.length;
   await click("hub-apply");

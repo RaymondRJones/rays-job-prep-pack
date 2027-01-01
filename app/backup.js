@@ -1,4 +1,4 @@
-import { agents, stages, contacts, prompt, ways } from "./data.js";
+import { agents, stages, contacts, prompt, standing, ways } from "./data.js";
 
 function check(condition) {
   if (!condition) throw Error("Invalid backup");
@@ -39,6 +39,7 @@ export function validateBackup(v) {
     "linkedin",
     "file",
     "stories",
+    "standing",
   ]);
   if (d.linkedin !== undefined) check(text(d.linkedin));
   if (d.file) check(uuid.test(d.file));
@@ -51,6 +52,17 @@ export function validateBackup(v) {
     }
   }
   check([d.target, d.profile, d.resume].every(text));
+  if (d.standing !== undefined) {
+    fields(
+      d.standing,
+      standing.map((x) => x.key),
+    );
+    for (const { key, options } of standing) {
+      const value = d.standing[key] ?? "";
+      check(text(value) && value.length <= 500);
+      check(!value || !options || options.includes(value));
+    }
+  }
   const ids = new Set();
   if (d.stories !== undefined) {
     check(Array.isArray(d.stories) && d.stories.length <= 5000);
