@@ -127,8 +127,6 @@ try {
     [at("", said("Dana referred me")), [], "Referral"],
     [at("", said("Imported from Simplify.")), [], "Simplify"],
     [at("", said("Matched by Simplify. Fits")), [], "Simplify"],
-    [at("", { simplify: "j1", runUrl: "https://x.com" }), [], "Simplify"],
-    // Autopilot could have sent this one, but there is no sign that it did.
     [at("", { simplify: "j1" }), [], null],
   ])
     assert.equal(

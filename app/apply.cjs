@@ -252,6 +252,9 @@ function applier(dir, findChrome) {
     return { ...extra, fields: visible(await readOptions(fields)) };
   }
   async function start(url) {
+    // Simplify forbids automated access to its own pages.
+    if (/(^|\.)simplify\.jobs$/i.test(new URL(url).hostname))
+      throw Error("Open this Simplify page in your everyday Chrome instead.");
     await open(url);
     let fields = [];
     for (let i = 0; i < 6 && !fields.length; i++) {

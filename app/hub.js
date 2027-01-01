@@ -1,24 +1,18 @@
 // The Apply page: jobs from Simplify and saved roles, and one button to apply.
+// It uses only what Simplify offers for free, and never its paid Autopilot.
 import { day } from "./data.js";
-import { duplicateOf, logged, steps, update } from "./records.js";
+import { duplicateOf, logged, onSimplify, steps, update } from "./records.js";
 
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
-const over = ["FAILED", "EXPIRED", "CANCELLED"];
-const waiting = {
-  AWAITING_APPROVAL: "Needs your approval in Simplify",
-  NEEDS_INPUT: "Needs an answer in Simplify",
-};
+// Tabs to open at once. Each one is a form to finish by hand.
+const batch = 5;
 
 export function createHub(ui) {
   const { esc, icon, btn, action, ago, heading, blank, modal, toast } = ui;
   let link = "",
     busy = null,
-    problemText = "",
-    // The last account check, reused while picking another job.
-    account = null;
-  const off = new Set(),
-    sending = new Set(),
-    states = new Map();
+    problemText = "";
+  const off = new Set();
   // Jobs already offered by "Pick one and apply", so it moves on.
   const passed = new Set();
   // What to pick from. Kept on this computer, like the matches.
@@ -75,30 +69,29 @@ export function createHub(ui) {
         (x) =>
           x.status === "Saved" && !x.run && !x.opened && ui.link(x.channel),
       )
-      .map((x) => ({ ...x, key: x.id, autopilot: !!x.simplify }));
+      .map((x) => ({ ...x, key: x.id }));
     return [...fresh, ...saved];
   }
-  const auto = (x) => x.autopilot && link === "connected";
   const chosen = () => ready().filter((x) => !off.has(x.key));
   const place = (x) =>
     [x.company, x.location, x.pay, x.posted && "Posted " + x.posted]
       .filter(Boolean)
       .join(" · ");
   function row(x) {
-    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${off.has(x.key) ? "" : "checked"}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.match ? "Matched by Simplify" : "Saved role"} · ${auto(x) ? "Autopilot can submit it" : "Opens in Chrome for your review"}</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply")}</div></div>`;
+    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${off.has(x.key) ? "" : "checked"}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.match ? "Matched by Simplify" : "Saved role"} · Opens in Chrome for your review</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply")}</div></div>`;
   }
   function connection() {
     if (link === "connected")
       return `<div class="bar">${btn("hub-matches", kept().list.length ? "Get new matches" : "Get jobs from Simplify", "refresh-cw")}${btn("hub-tracker", "Import my Simplify applications", "download")}${btn("agent:8", "Search the web", "search", "link")}</div>`;
     if (link === "checking" || !link)
       return '<p class="hint">Checking your Simplify connection…</p>';
-    return `<section class="connect"><div><h2>${link === "signin" ? "Sign in to Simplify" : "Connect Simplify"}</h2><p>Bring in your job matches and the applications you already track, and let Simplify Autopilot submit the ones you approve.</p><p>This uses Simplify’s official connector for Claude Code. ${link === "no-agent" ? "Install Claude Code first, under AI agent." : "It is added to your Claude Code, and your browser opens to sign in. Tick <b>Apply and update your profile</b> there if you want Autopilot to submit for you."}</p></div><div class="quick">${link === "no-agent" ? btn("config", "Set up Claude Code", "cpu", "primary") : btn("hub-connect", link === "signin" ? "Sign in" : "Connect Simplify", "plug-zap", "primary")}${btn("hub-check", "Check again", "refresh-cw", "link")}</div><details><summary>Do it in a terminal instead</summary><code>claude mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user</code><code>claude mcp login simplify</code></details></section>`;
+    return `<section class="connect"><div><h2>${link === "signin" ? "Sign in to Simplify" : "Connect Simplify"}</h2><p>Bring in your job matches and the applications you already track. This is free, with daily limits set by Simplify. RayJobPrep never uses Simplify’s paid Autopilot.</p><p>This uses Simplify’s official connector for Claude Code. ${link === "no-agent" ? "Install Claude Code first, under AI agent." : "It is added to your Claude Code. A small window opens while you sign in in your browser, and closes when you are done. Leave <b>Apply and update your profile</b> unticked, because RayJobPrep does not use it."}</p></div><div class="quick">${link === "no-agent" ? btn("config", "Set up Claude Code", "cpu", "primary") : btn("hub-connect", link === "signin" ? "Sign in" : "Connect Simplify", "plug-zap", "primary")}${btn("hub-check", "Check again", "refresh-cw", "link")}</div><details><summary>Do it in a terminal instead</summary><code>claude mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user</code><code>claude mcp login simplify</code></details></section>`;
   }
   function lucky() {
     if (!link || link === "checking") return "";
     if (link !== "connected" && !ready().some((x) => !x.match)) return "";
     const { by, title, years, stack } = aim();
-    return `<section class="connect lucky"><div class="row"><div><h2>Pick a job for me</h2><p>RayJobPrep picks one at random from the jobs that fit, then applies once you say yes.</p></div>${btn("hub-lucky", "Pick one and apply", "dices", "primary")}</div>${
+    return `<section class="connect lucky"><div class="row"><div><h2>Pick a job for me</h2><p>RayJobPrep picks one at random from the jobs that fit, then opens it for you to apply.</p></div>${btn("hub-lucky", "Pick one and apply", "dices", "primary")}</div>${
       link === "connected"
         ? `<div class="switch" role="group" aria-label="Pick from">${[
             ["simplify", "Recommended by Simplify"],
@@ -116,49 +109,26 @@ export function createHub(ui) {
   }
   function pending() {
     const { jobs } = ui.data();
-    const runs = jobs.filter((x) => x.run && x.status === "Saved"),
-      asks = jobs.filter((x) => x.opened && !x.run && x.status === "Saved");
-    if (!runs.length && !asks.length) return "";
-    const line = (x, text, buttons) =>
-      `<div class="suggestion job"><div><b>${esc(x.name)}</b><p>${esc(x.company)}</p><small>${esc(text)}</small></div><div class="quick">${buttons}</div></div>`;
-    return `<section class="review"><h2>In progress</h2>${runs
-      .map((x) =>
-        line(
-          x,
-          sending.has(x.id)
-            ? "Sending to Autopilot…"
-            : x.run === "pending"
-              ? "May have been submitted. Check Simplify before you apply again."
-              : (waiting[states.get(x.id)] ??
-                "Autopilot is working on it in Simplify."),
-          sending.has(x.id)
-            ? '<span class="spin"></span>'
-            : (x.run === "pending"
-                ? ""
-                : btn("hub-status:" + x.id, "Check", "refresh-cw")) +
-                btn("hub-run:" + x.id, "Open in Simplify", "external-link") +
-                btn("submitted:" + x.id, "Did it go through?"),
-        ),
-      )
-      .join("")}${asks
-      .map((x) =>
-        line(
-          x,
-          "Opened in Chrome " + ago(x.opened).toLowerCase(),
-          btn("submitted:" + x.id, "Did you submit it?"),
-        ),
+    // "run" is from test versions that could use Autopilot.
+    const asks = jobs.filter(
+      (x) => (x.opened || x.run) && x.status === "Saved",
+    );
+    if (!asks.length) return "";
+    return `<section class="review"><h2>In progress</h2>${asks
+      .map(
+        (x) =>
+          `<div class="suggestion job"><div><b>${esc(x.name)}</b><p>${esc(x.company)}</p><small>${x.opened ? "Opened in Chrome " + esc(ago(x.opened).toLowerCase()) : "May have been submitted. Check Simplify before you apply again."}</small></div><div class="quick">${btn("submitted:" + x.id, "Did you submit it?")}</div></div>`,
       )
       .join("")}</section>`;
   }
   function page() {
     if (!link) check();
     const list = ready(),
-      picked = list.filter((x) => !off.has(x.key)),
-      hands = picked.filter(auto).length;
+      picked = list.filter((x) => !off.has(x.key));
     return (
       heading(
         "Apply",
-        "Let RayJobPrep pick a job, or choose them yourself. It applies with Simplify and keeps track.",
+        "Let RayJobPrep pick a job, or choose them yourself. Simplify fills in the forms for free, and you send them.",
       ) +
       connection() +
       (busy
@@ -171,7 +141,7 @@ export function createHub(ui) {
       pending() +
       `<section class="review"><div class="row"><h2>Ready to apply</h2>${kept().at ? `<small>Matches from ${esc(ago(kept().at).toLowerCase())}</small>` : ""}</div>${
         list.length
-          ? `<div class="go"><label class="check"><input type="checkbox" data-job="all" ${picked.length ? "checked" : ""}>${picked.length} of ${list.length} selected</label><p>${hands ? `${hands} by Autopilot${picked.length > hands ? `, ${picked.length - hands} in Chrome` : ""}` : ""}</p>${picked.length ? btn("hub-apply", "Apply to " + plural(picked.length, "job"), "sparkles") : ""}</div>` +
+          ? `<div class="go"><label class="check"><input type="checkbox" data-job="all" ${picked.length ? "checked" : ""}>${picked.length} of ${list.length} selected</label>${picked.length ? btn("hub-apply", "Apply to " + plural(picked.length, "job"), "sparkles") : ""}</div>` +
             list.map(row).join("")
           : blank(
               "briefcase-business",
@@ -224,16 +194,11 @@ export function createHub(ui) {
       );
     return true;
   }
-  // Jobs that may be picked. Ones Autopilot can send go first, since the
-  // others still need a form checked in Chrome.
-  function pool() {
-    const all = ready().filter(
+  const pool = () =>
+    ready().filter(
       (x) => !passed.has(x.key) && (link === "connected" ? x.match : !x.match),
     );
-    const hands = all.filter(auto);
-    return hands.length ? hands : all;
-  }
-  async function pick(account) {
+  async function pick() {
     if (!real() || busy) return;
     if (link === "connected") {
       if (aim().by === "mine" && !aim().title.trim())
@@ -251,7 +216,7 @@ export function createHub(ui) {
       );
     const x = list[Math.floor(Math.random() * list.length)];
     passed.add(x.key);
-    await apply([x], { account });
+    apply([x], true);
   }
   async function tracker() {
     if (!real() || busy) return;
@@ -314,7 +279,6 @@ export function createHub(ui) {
       {
         ...{ id: crypto.randomUUID(), name, company, location, pay, channel },
         ...{ due: "", next: "", notes: "" },
-        ...(x.autopilot ? { simplify: x.id } : {}),
       },
       { status: "Saved", date: day() },
     );
@@ -328,83 +292,56 @@ export function createHub(ui) {
   const details = (x) =>
     `<div class="chosen"><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.channel ? btn("hub-open:" + x.key, "Open posting", "external-link", "link") : ""}</div>`;
   // "one" means the app picked the job, so it can offer a different one.
-  async function apply(list, one) {
-    if (!list.length) return;
-    const show = one ? (some) => some.map(details).join("") : names;
-    const title = one
-      ? "Apply to this job?"
-      : "Apply to " + plural(list.length, "job") + "?";
-    const extra = one
-      ? btn("hub-another", "Pick another", "dices") +
-        '<span class="spacer"></span>' +
-        btn("close", "Cancel")
-      : "";
-    const hands = list.filter(auto),
-      mine = list.filter((x) => !auto(x) && x.channel);
-    if (!hands.length) {
-      if (!mine.length)
-        return ui.problem("This job has no link to apply with.");
-      if (mine.length === 1 && !one) return chrome(mine);
-      return modal(
-        title,
-        one
-          ? show(mine) +
-              "<p>It opens in Chrome. Simplify fills in the form, and you approve the answers before anything is sent.</p>"
-          : "<p>They open one after another in Chrome. Simplify fills in each form, and you approve the answers before anything is sent.</p>" +
-              names(mine),
-        () => {
-          ui.close();
-          chrome(mine);
-        },
-        "Start applying",
-        extra,
-      );
-    }
-    if (!real() || busy) return;
-    const r =
-      one?.account ??
-      (await call("ready", {}, "Checking your Simplify account"));
-    if (r.error) return;
-    account = r;
-    const short = r.credits !== null && r.credits < hands.length;
-    const blocked = r.missing.length
-      ? "Simplify still needs: " + r.missing.join(", ") + "."
-      : !r.resumes.length
-        ? "Add a resume in Simplify first."
-        : short
-          ? `You have ${plural(r.credits, "Autopilot credit")} left for ${plural(hands.length, "job")}.`
-          : "";
-    const main = r.resumes.find((x) => x.main) ?? r.resumes[0];
+  function apply(list, one) {
+    list = list.filter((x) => x.channel);
+    if (!list.length) return ui.problem("This job has no link to apply with.");
+    // Simplify does not allow other programs to work on its pages, so those
+    // open in everyday Chrome, where its extension and sign-in already are.
+    const theirs = list.filter((x) => onSimplify(x.channel)),
+      now = theirs.slice(0, batch),
+      mine = list.filter((x) => !theirs.includes(x));
+    if (list.length === 1 && !one)
+      return now.length ? everyday(now) : chrome(mine);
     modal(
-      title,
-      (blocked
-        ? `<div class="notice warn">${esc(blocked)}</div><p>Autopilot cannot submit ${hands.length === 1 ? "this" : "these"}, so ${hands.length === 1 ? "it opens" : "they open"} in Chrome for your review.</p>${show(hands)}`
-        : `${one ? "" : `<h3>Simplify Autopilot submits ${hands.length === 1 ? "this" : "these"}</h3>`}${show(hands)}<div class="notice warn">Simplify Autopilot sends ${hands.length === 1 ? "this" : "each"} application without a final review, and it can’t be undone.</div>` +
-          `<label>Resume in Simplify<select name="resume">${r.resumes.map((x) => `<option value="${esc(x.id)}" ${x === main ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` +
-          `<p>${r.credits === null ? "Uses one Autopilot credit for each successful application." : `Uses up to ${hands.length} of your ${plural(r.credits, "credit")}.`}</p>` +
-          (r.settings
-            ? `<details><summary>Your Autopilot settings</summary><pre>${esc(r.settings)}</pre></details>`
-            : "") +
-          `<label class="check"><input type="checkbox" name="review">Let me review ${hands.length === 1 ? "it" : "these"} in Chrome instead</label>`) +
+      one
+        ? "Apply to this job?"
+        : "Apply to " + plural(now.length + mine.length, "job") + "?",
+      (one ? list.map(details).join("") : "") +
+        (now.length
+          ? `${one ? "" : `<h3>${plural(now.length, "job")} from Simplify</h3>${names(now)}`}<p>${now.length === 1 ? "It opens" : "They open"} in your everyday Chrome. Choose <b>Apply</b> there, let the Simplify extension fill in the form, check it and send it. Autofill is free.</p>${theirs.length > batch ? `<p>Only ${batch} open at a time. The other ${theirs.length - batch} stay in the list.</p>` : ""}`
+          : "") +
         (mine.length
-          ? `<h3>You review ${mine.length === 1 ? "this" : "these"} in Chrome</h3>${names(mine)}`
+          ? `${one ? "" : `<h3>${plural(mine.length, "saved role")}</h3>${names(mine)}`}<p>${mine.length === 1 ? "It opens" : "They open one after another"} in RayJobPrep’s own Chrome window. You approve the answers before anything is sent.</p>`
           : ""),
-      (v) => {
+      async () => {
         ui.close();
-        if (blocked || v.review) return chrome(list.filter((x) => x.channel));
-        const jobs = hands.map(keep);
-        // Saved before sending, so a crash cannot lead to applying twice.
-        for (const job of jobs) job.run = "pending";
-        ui.save();
-        send(jobs, v.resume, r.settings);
+        if (now.length) await everyday(now, !mine.length);
         if (mine.length) chrome(mine);
-        else redraw();
       },
-      blocked
-        ? "Start applying"
-        : "Submit " + plural(list.length, "application"),
-      extra,
+      now.length + mine.length === 1 ? "Open in Chrome" : "Start applying",
+      one
+        ? btn("hub-another", "Pick another", "dices") +
+            '<span class="spacer"></span>' +
+            btn("close", "Cancel")
+        : "",
     );
+  }
+  async function everyday(list, ask = true) {
+    const jobs = list.map(keep);
+    ui.save();
+    // One job asks right away whether it was submitted. Several wait in the list.
+    if (jobs.length === 1 && ask) return ui.everyday(jobs[0].id);
+    for (const job of jobs) {
+      if ((await api.open(ui.link(job.channel), "chrome")) !== true) {
+        ui.problem(
+          "Couldn’t open Google Chrome. Open the jobs yourself from the list.",
+        );
+        break;
+      }
+      job.opened = day();
+    }
+    ui.save();
+    redraw();
   }
   function chrome(list) {
     const jobs = list.map(keep);
@@ -413,87 +350,6 @@ export function createHub(ui) {
     ui.applying.beginAll(
       jobs.map((job) => ({ ...job, url: ui.link(job.channel) })),
     );
-  }
-  async function send(jobs, resume, settings) {
-    let done = 0,
-      stopped = "";
-    for (const job of jobs) sending.add(job.id);
-    for (const job of jobs) {
-      if (!stopped) {
-        const r = await api
-          .simplify(
-            "apply",
-            { id: job.simplify, resume, settings },
-            ui.config(),
-            crypto.randomUUID(),
-          )
-          .catch((e) => ({ error: e.message, sent: true }));
-        // Without this, every job after it would fail the same way.
-        if (r.error) stopped = r.error;
-        if (r.error || !r.sent) {
-          if (!r.sent) job.run = "";
-          stopped ||= "Claude did not start the application.";
-        } else if (settle(job, r)) done++;
-      } else job.run = "";
-      sending.delete(job.id);
-      ui.save();
-      redraw();
-    }
-    problemText = stopped;
-    redraw();
-    ui.notify(
-      stopped
-        ? "Autopilot stopped early. Open Apply to see why"
-        : done === jobs.length
-          ? plural(done, "application") + " submitted"
-          : plural(jobs.length, "application") + " handed to Autopilot",
-    );
-    // Autopilot usually needs a minute or two. Look once, then on request.
-    if (jobs.some((x) => x.run && x.run !== "pending"))
-      setTimeout(async () => {
-        for (const job of jobs)
-          if (job.run && job.run !== "pending") await look(job, true);
-      }, 120000);
-  }
-  // Only Simplify's own "submitted" counts as applied.
-  function settle(job, r) {
-    states.set(job.id, r.status);
-    if (r.url) job.runUrl = r.url;
-    if (r.status === "SUBMITTED") {
-      update(job, { status: "Applied", date: day() });
-      return true;
-    }
-    if (over.includes(r.status)) {
-      job.run = "";
-      // It can be tried in Chrome, but not by Autopilot again by accident.
-      delete job.simplify;
-      const note =
-        "Autopilot did not submit this. " +
-        (r.reason || r.status.toLowerCase());
-      Object.assign(job, logged(job, { at: day(), note }));
-    } else job.run = r.submission || job.run || "pending";
-    return false;
-  }
-  async function look(job, quiet) {
-    if (busy) return;
-    const input = { submission: job.run };
-    const r = quiet
-      ? await api.simplify("status", input, ui.config(), crypto.randomUUID())
-      : await call("status", input, "Checking " + job.company);
-    if (r.error) return;
-    const done = settle(job, r);
-    ui.save();
-    redraw();
-    if (done) ui.notify("Applied to " + job.company);
-    else if (!quiet || waiting[r.status] || over.includes(r.status))
-      ui.notify(
-        job.company +
-          ": " +
-          (waiting[r.status] ??
-            (over.includes(r.status)
-              ? "Autopilot could not submit it"
-              : "Autopilot is still working")),
-      );
   }
   const find = (key) => ready().find((x) => x.key === key);
   const open = async (url) => {
@@ -505,9 +361,8 @@ export function createHub(ui) {
     "hub-matches": () => matches(),
     "hub-lucky": () => pick(),
     "hub-another": () => {
-      const known = account;
       ui.close();
-      pick(known ?? undefined);
+      pick();
     },
     "hub-aim": (by) => {
       ui.prefs().aim = { ...ui.prefs().aim, by };
@@ -523,12 +378,6 @@ export function createHub(ui) {
     "hub-apply": () => apply(chosen()),
     "hub-one": (key) => apply([find(key)]),
     "hub-open": (key) => open(find(key).channel),
-    "hub-run": (key) =>
-      open(
-        ui.data().jobs.find((x) => x.id === key).runUrl ||
-          "https://simplify.jobs/tracker",
-      ),
-    "hub-status": (key) => look(ui.data().jobs.find((x) => x.id === key)),
     "hub-drop": (key) => {
       const x = find(key);
       if (!x.match) return ui.dismiss(ui.data().jobs.find((j) => j.id === key));
@@ -557,7 +406,7 @@ export function createHub(ui) {
       if (r.error && r.error !== "Stopped") problemText = r.error;
       else if (r.status && link !== "connected")
         problemText =
-          "Simplify is not signed in yet. Try again, or use the terminal commands.";
+          "Simplify is not signed in yet. Approve it in your browser while the small window is open, or use the terminal commands.";
       redraw();
       if (link === "connected") matches();
     },

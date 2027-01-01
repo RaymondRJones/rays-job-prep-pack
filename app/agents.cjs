@@ -476,4 +476,4 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask, find, run, lines };
+module.exports = { status, ask, environment, find, run, lines };
