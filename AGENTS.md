@@ -20,6 +20,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for where things live and how to add a f
 - Change a record with `update` in `records.js`, so the timeline stays complete.
 - Claude reports usage as a running total for its whole process.
 - Actions are global. Two with the same name stop the app at startup.
+- If `node` is not found, do not search the disk. Look for `.tools/node-*` in the main checkout, the first one `git worktree list` shows, and put that folder on `PATH`.
 
 ## Checking a change
 
