@@ -57,7 +57,7 @@ for(const o of menu.children)o.onclick=()=>{box.querySelector(".shown").textCont
 const root=document.querySelector(".simplify-jobs-shadow-root").attachShadow({mode:"open"});
 root.innerHTML="<button>Autofill</button><button>Continue</button><button id=go>Autofill with Simplify</button>";
 root.querySelector("#go").onclick=()=>{fetch("/autofilled");setTimeout(()=>{n.value="Raymond Test";e.value="ray@example.com";
-const d=new DataTransfer();d.items.add(new File(["cv"],"Ray_resume.pdf"));r.files=d.files},1500)};
+const d=new DataTransfer();d.items.add(new File(["cv"],"Ray_resume.pdf"));r.files=d.files},300)};
 document.querySelector("#f").onsubmit=async(ev)=>{ev.preventDefault();
 const body=Object.fromEntries([...new FormData(ev.target)].map(([k,v])=>[k,v.name||v]));
 const res=await fetch(location.pathname,{method:"POST",body:JSON.stringify(body)});
@@ -94,6 +94,25 @@ const app = await _electron.launch({
 });
 try {
   const p = await app.firstWindow();
+  // The app waits for slow employer sites. This local form needs a fifth of that.
+  await app.evaluate(({ app }) => {
+    const { chromium } = process
+      .getBuiltinModule("node:module")
+      .createRequire(app.getAppPath() + "/app/apply.cjs")(
+      "./vendor/playwright-core",
+    );
+    const launch = chromium.launchPersistentContext;
+    chromium.launchPersistentContext = async function (...args) {
+      const context = await launch.apply(this, args);
+      const page = Object.getPrototypeOf(context.pages()[0]);
+      const wait = page.waitForTimeout;
+      page.waitForTimeout = function (ms) {
+        return wait.call(this, ms / 5);
+      };
+      chromium.launchPersistentContext = launch;
+      return context;
+    };
+  });
   p.setDefaultTimeout(60000);
   await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => errors.push(e.message));
