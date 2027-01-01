@@ -21,7 +21,7 @@ Open the app and choose **Explore sample data** to look around, or save your res
 - **Find** jobs that are open now at about 200 companies
 - **Apply** with Claude Code filling in employers' forms in your own Chrome. Nothing is sent until you approve it, and every answer is kept with the role
 - **Prepare** with your own Claude Code, Codex or Gemini: resume and LinkedIn reviews, role match, company research, outreach drafts, scored work stories and mock interviews you can answer out loud
-- **Stay private.** Your workspace is encrypted on your computer. There is no account, server or tracking
+- **Stay private.** Your workspace is encrypted on your computer. There is no account or tracking. Phone access is off until you add a phone, and its messages are encrypted
 
 ## Guides
 
