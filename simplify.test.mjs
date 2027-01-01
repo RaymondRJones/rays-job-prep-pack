@@ -254,6 +254,13 @@ try {
   await p.getByText("Did you submit to Hooli?").waitFor();
   assert.deepEqual(await tabs(), [link(3)]);
   await p.getByText("Not yet", { exact: true }).click();
+  // It does not interrupt an open question, so open this one from the page.
+  await p
+    .locator(".assist", { hasText: "Stark" })
+    .getByText("Filled in")
+    .waitFor();
+  if (!(await ask.getByText("Send this to Stark?").count()))
+    await click("assist-review");
   await ask.getByText("Send this to Stark?").waitFor();
   await ask.locator(".primary").click();
   await p.getByText("Applied to Stark").waitFor();
