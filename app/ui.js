@@ -20,6 +20,7 @@ import {
   icon,
   land,
   link,
+  main,
   options,
   say,
 } from "./dom.js";
@@ -35,6 +36,7 @@ import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
 import { createViews } from "./product.js";
 import { createProfile } from "./profile.js";
+import { createProgress } from "./progress.js";
 import { createRates } from "./rates.js";
 import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
@@ -119,6 +121,14 @@ const research = createResearch({
   btn,
   markdown: (text, links) => markdown(text, links),
 });
+const progress = createProgress({
+  esc,
+  main,
+  say,
+  markdown: (text) => markdown(text),
+  running: (id) => running.has(id),
+  current: () => session?.id,
+});
 const applying = createApply({
   dialog,
   esc,
@@ -173,17 +183,23 @@ const { profileFields, unsavedProfile, profile, profileState } = createProfile({
   upload,
 });
 const { activityTabs, sessionAgent, sessionRow, sessions, historyPage } =
-  createHistory({ product });
+  createHistory({ product, progress });
 const { tracker, typed, drawPane, show, closePane, tabs, rows, redraw } =
   createList({ activityTabs, product, sessions });
 const { alertAway } = createReminders();
-const { generate, openSession } = createRuns({ alertAway, configure, redraw });
+const { generate, openSession } = createRuns({
+  alertAway,
+  configure,
+  progress,
+  redraw,
+});
 createSuggestions({ product });
 const { markdown, conversation, enhance } = createConversation({
   configure,
   generate,
   openSession,
   product,
+  progress,
   research,
   sessionAgent,
 });

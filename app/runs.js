@@ -20,7 +20,7 @@ import {
   unseen,
 } from "./state.js";
 
-export function createRuns({ alertAway, configure, redraw }) {
+export function createRuns({ alertAway, configure, progress, redraw }) {
   // Start reading at the top of the newest answer.
   function showAnswer() {
     const answers = main.querySelectorAll("article");
@@ -41,6 +41,7 @@ export function createRuns({ alertAway, configure, redraw }) {
       .model(s.config, s.id, s.messages, webTools.includes(s.index))
       .catch((e) => ({ error: e.message }));
     running.delete(s.id);
+    const stay = progress.finish(s.id);
     s.error = answer.error || "";
     if (!s.error) s.messages.push({ role: "assistant", content: answer });
     save();
@@ -51,7 +52,7 @@ export function createRuns({ alertAway, configure, redraw }) {
       );
     if (session === s) {
       render();
-      showAnswer();
+      if (!stay()) showAnswer();
       return say(news);
     }
     unseen.add(s.id);

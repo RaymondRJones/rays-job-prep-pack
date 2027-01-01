@@ -23,7 +23,7 @@ import {
   unseen,
 } from "./state.js";
 
-export function createHistory({ product }) {
+export function createHistory({ product, progress }) {
   function activityTabs() {
     return ["", ...Object.keys(product.activity)]
       .map((name) => [
@@ -45,8 +45,12 @@ export function createHistory({ product }) {
   // The start of the newest answer says more than the tool and agent names.
   function gist(s) {
     const { role, target } = shared(s);
-    if (running.has(s.id)) return "Waiting for " + s.config.provider;
-    if (queue.includes(s)) return "Starts when the ones before it finish";
+    if (running.has(s.id))
+      return progress.line(s.id) || "Waiting for " + s.config.provider;
+    // The one that is running comes before the whole queue.
+    const ahead = queue.indexOf(s) + 1;
+    if (ahead)
+      return `Starts after ${ahead === 1 ? "1 session finishes" : ahead + " sessions finish"}`;
     if (s.error && s.error !== "Stopped") return s.error;
     const answer = s.messages.findLast((m) => m.role === "assistant")?.content;
     return (

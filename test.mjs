@@ -11,6 +11,10 @@ const bin = path.join(tmp, "bin");
 // When this file exists, the fake Claude answers with its contents.
 const answer = path.join(tmp, "answer.md");
 const cache = path.join(tmp, ".gemini", "tmp");
+// For PROGRESS_name in a request, the fakes write name.0, name.1 and so on as
+// each file appears, and exit after name.end, which holds the exit code.
+const feed = path.join(tmp, "feed");
+fs.mkdirSync(feed);
 fs.mkdirSync(path.join(cache, "existing-project"), { recursive: true });
 fs.mkdirSync(bin);
 fs.writeFileSync(
@@ -26,7 +30,12 @@ if(process.env.RAY_TEST_PRIVATE||Boolean(process.env.GEMINI_API_KEY)!==(name==="
 if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
 if(input.includes("OUTPUT_LIMIT_TEST")){say("x".repeat(4200000));process.exitCode=0;return;}
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
-if(name==="claude")say({is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
+const marks=[...input.matchAll(/PROGRESS_([a-z]+)/g)];
+if(marks.length){const at=require("path").join(${JSON.stringify(feed)},marks.at(-1)[1]+".");
+for(let i=0;;){if(fs.existsSync(at+i)){fs.writeSync(1,fs.readFileSync(at+i));i++}
+else if(fs.existsSync(at+"end")){process.exitCode=+fs.readFileSync(at+"end","utf8");return}
+else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20)}}
+if(name==="claude")say({type:"result",is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
 if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
 if(name==="gemini"){
 const path=require("path");
@@ -105,6 +114,270 @@ const pick = async (provider, model) => {
   await p.locator("[name=model]").selectOption(model);
   await submit();
 };
+// What people see while an agent works, from events the test hands out.
+async function progress() {
+  const counts = {};
+  // Files appear whole, so a fake never reads half of one.
+  const put = (name, data) => {
+    fs.writeFileSync(path.join(feed, "new"), data);
+    fs.renameSync(path.join(feed, "new"), path.join(feed, name));
+  };
+  const write = (name, data) => {
+    counts[name] ??= 0;
+    put(name + "." + counts[name]++, data);
+  };
+  const emit = (name, ...events) =>
+    write(name, events.map((e) => JSON.stringify(e) + "\n").join(""));
+  const end = (name, code = 0) => put(name + ".end", String(code));
+  const stream = (event) => ({ type: "stream_event", event });
+  const begin = stream({ type: "message_start" });
+  const words = (text) =>
+    stream({
+      type: "content_block_delta",
+      delta: { type: "text_delta", text },
+    });
+  const search = (query) => ({
+    type: "assistant",
+    message: {
+      content: [{ type: "tool_use", name: "WebSearch", input: { query } }],
+    },
+  });
+  const results = {
+    type: "user",
+    message: { content: [{ type: "tool_result", content: "SECRET PAGE" }] },
+  };
+  const result = (text, is_error = false) => ({
+    type: "result",
+    is_error,
+    result: text,
+  });
+  const ask = async (name) => {
+    await click("nav:AI tools");
+    await click("agent:3");
+    await fill("input", "PROGRESS_" + name);
+    await p.locator("#run .primary").click();
+    await p.locator(".partial").waitFor({ state: "attached" });
+  };
+  const title = p.locator(".pending b"),
+    detail = p.locator(".pending p"),
+    partial = p.locator(".partial article");
+  const shows = (where, text) => where.filter({ hasText: text }).waitFor();
+  const saved = async (name) =>
+    (await stored()).real.history.find((s) =>
+      s.messages[1].content.includes("PROGRESS_" + name),
+    );
+  // Before the first event, and for agents without any, nothing changes.
+  await ask("first");
+  assert.equal(await title.innerText(), "Claude Code is working");
+  assert.match(await detail.innerText(), /^This can take a few minutes/);
+  await p.evaluate(() => {
+    window.spoken = [];
+    new MutationObserver(() =>
+      window.spoken.push(document.querySelector("#announce").textContent),
+    ).observe(document.querySelector("#announce"), { childList: true });
+  });
+  emit("first", begin, search("Acme \uff20news <img src=x>\n\u202e today"));
+  await shows(title, "Searching the web");
+  assert.equal(
+    await detail.innerText(),
+    "Search 1: “Acme @news <img src=x> today”",
+  );
+  // Unknown and broken events are skipped. One event arrives in three parts.
+  write(
+    "first",
+    '{broken\nnull\n[]\n7\n{"type":"stream_event","event":null}\n{"type":"assistant","message":{"content":[null]}}\n\n' +
+      JSON.stringify(
+        stream({ delta: { type: "text_delta", text: { a: 1 } } }),
+      ) +
+      "\n",
+  );
+  emit("first", results);
+  await shows(title, "Reading results");
+  emit("first", search("Acme funding"));
+  await shows(detail, "Search 2: “Acme funding”");
+  await click("nav:History");
+  await shows(
+    p.locator('#rows [data-do^="session:"] p'),
+    "Searching the web for “Acme funding”",
+  );
+  await p.locator("#rows .task").first().locator(".item").click();
+  await shows(detail, "Search 2: “Acme funding”");
+  const split = Buffer.from(
+    JSON.stringify(words("## Café\n\nDraft line one. ")) + "\n",
+  );
+  const middle = split.indexOf(0xc3) + 1;
+  emit("first", results, begin);
+  write("first", split.subarray(0, 20));
+  write("first", split.subarray(20, middle));
+  await p.waitForTimeout(400);
+  assert.equal(await partial.count(), 0);
+  write("first", split.subarray(middle));
+  await shows(partial, "Draft line one.");
+  assert.equal(await partial.locator("h2").innerText(), "Café");
+  assert.equal(await title.innerText(), "Writing the answer");
+  assert.equal(await detail.innerText(), "2 searches so far");
+  // Long text grows below. It moves neither the page nor the focus, keeps
+  // selected text, and a page the agent read cannot add markup or links.
+  await p.locator(".context summary").focus();
+  await p.evaluate(() =>
+    getSelection().selectAllChildren(document.querySelector(".partial p")),
+  );
+  emit(
+    "first",
+    words(
+      "\n\n<img src=x onerror=alert(1)><script>alert(1)</script> [Site](https://evil.example) me\uff20a.co\n\n" +
+        Array.from({ length: 60 }, (_, i) => "Line " + i).join("\n\n"),
+    ),
+  );
+  await shows(partial, "Line 59");
+  assert.match(await partial.innerText(), /Site me@a\.co/);
+  assert.equal(await partial.locator("a, img, script").count(), 0);
+  const view = () =>
+    p.evaluate(() => [
+      document.querySelector("main").scrollTop,
+      document.activeElement.tagName,
+      String(getSelection()).trim(),
+    ]);
+  assert.deepEqual(await view(), [0, "SUMMARY", "Draft line one."]);
+  await p.evaluate(() => (document.querySelector("main").scrollTop = 900));
+  const line = (text) =>
+    p
+      .getByText(text, { exact: true })
+      .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await line("Line 25");
+  emit("first", words("\n\n[Half a link](https://exam"));
+  await shows(partial, "Half a link");
+  assert.doesNotMatch(await partial.innerText(), /exam/);
+  assert.equal(await line("Line 25"), before);
+  assert.deepEqual(await p.evaluate(() => window.spoken), [
+    "Searching the web",
+    "Writing the answer",
+  ]);
+  // Nothing unfinished is saved, even when something else saves.
+  const open = await saved("first");
+  assert.equal(open.messages.length, 2);
+  assert.match(open.error, /Interrupted/);
+  assert.doesNotMatch(JSON.stringify(await stored()), /Draft line|SECRET/);
+  // The saved answer is the agent's final text, not the pieces. The line
+  // being read stays where it is.
+  const final =
+    "Final.\n\n" +
+    Array.from({ length: 60 }, (_, i) => "Line " + i).join("\n\n");
+  emit("first", result(final));
+  end("first");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("first")).messages[2].content, final);
+  assert.equal(await p.locator(".partial, .pending").count(), 0);
+  assert.ok(Math.abs((await line("Line 25")) - before) <= 1);
+  // A reply leaves room below, so its text is visible without scrolling.
+  await fill("answer", "PROGRESS_reply");
+  await p.locator("#reply .primary").click();
+  await p.locator(".partial").waitFor({ state: "attached" });
+  const at = await p.evaluate(() => document.querySelector("main").scrollTop);
+  emit("reply", begin, words("A reply"));
+  await shows(partial, "A reply");
+  assert.ok(
+    await partial.evaluate(
+      (el) => el.getBoundingClientRect().bottom < innerHeight,
+    ),
+  );
+  assert.equal(
+    await p.evaluate(() => document.querySelector("main").scrollTop),
+    at,
+  );
+  // Stopping drops the text at once, and late events change nothing.
+  emit("reply", words(" that is never finished"));
+  await shows(partial, "never finished");
+  const stopped = Date.now();
+  await click("stop");
+  await p.locator(".failed").getByText("Stopped", { exact: true }).waitFor();
+  assert.ok(Date.now() - stopped < 5000);
+  assert.equal(await p.locator(".partial").count(), 0);
+  assert.equal((await saved("first")).messages.length, 4);
+  assert.doesNotMatch(JSON.stringify(await stored()), /never finished/);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, "agent-sessions")), []);
+  // A failure partway shows the error, without the text so far.
+  await ask("failing");
+  emit("failing", begin, words("Half an answer"));
+  await shows(partial, "Half an answer");
+  emit("failing", result("Usage limit reached", true));
+  end("failing", 1);
+  await p.locator(".failed").getByText("Usage limit reached").waitFor();
+  assert.equal(await p.getByText("Half an answer").count(), 0);
+  assert.doesNotMatch(JSON.stringify(await stored()), /Half an answer/);
+  // So does a program that ends without a result.
+  await ask("crash");
+  emit("crash", begin, words("Cut off"));
+  await shows(partial, "Cut off");
+  end("crash", 1);
+  await p.locator(".failed").getByText("returned no answer").waitFor();
+  assert.equal((await saved("crash")).messages.length, 2);
+  // Sessions running together keep their own progress.
+  await ask("one");
+  await ask("two");
+  emit("one", begin, words("Text of one"));
+  emit("two", begin, search("only two"));
+  await shows(title, "Searching the web");
+  assert.equal(await partial.count(), 0);
+  await click("nav:History");
+  const rows = p.locator("#rows .task .item p");
+  await shows(rows, "Searching the web for “only two”");
+  await shows(rows, "Writing the answer");
+  await rows.filter({ hasText: "Writing the answer" }).click();
+  await shows(partial, "Text of one");
+  emit("two", result("Answer two"));
+  end("two");
+  await p.locator("output").getByText("is ready").waitFor();
+  assert.equal(await partial.innerText(), "Text of one");
+  emit("one", result("Answer one"));
+  end("one");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("one")).messages[2].content, "Answer one");
+  assert.equal((await saved("two")).messages[2].content, "Answer two");
+  // Codex names a search after it ran, and sends its answer in one piece.
+  await click("config");
+  await pick("Codex", "gpt-test");
+  await ask("codex");
+  const item = (type, item) => ({ type: "item." + type, item });
+  const note = { type: "agent_message", text: "I will search first." };
+  emit("codex", { type: "turn.started" }, item("completed", note));
+  await shows(partial, "I will search first.");
+  emit("codex", item("started", { type: "web_search", query: "" }));
+  await shows(title, "Searching the web");
+  assert.equal(await partial.count(), 0);
+  emit(
+    "codex",
+    item("completed", {
+      type: "web_search",
+      query: "Acme",
+      action: { type: "search", query: "Acme" },
+      results: [{ snippet: "SECRET PAGE" }],
+    }),
+  );
+  await shows(detail, "Search 1: “Acme”");
+  assert.equal(await title.innerText(), "Reading results");
+  emit("codex", item("completed", { type: "agent_message", text: "Done" }));
+  await shows(partial, "Done");
+  emit("codex", { type: "turn.completed" });
+  end("codex");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("codex")).messages[2].content, "Done");
+  // Gemini answers in one piece and keeps the plain spinner and timer.
+  await click("config");
+  await pick("Gemini", "gemini-test");
+  await ask("gemini");
+  write("gemini", "{");
+  await p.waitForTimeout(500);
+  assert.equal(await title.innerText(), "Gemini is working");
+  assert.match(await detail.innerText(), /^This can take a few minutes/);
+  assert.match(await p.locator(".pending time").innerText(), /^0:0\d$/);
+  write("gemini", '"response":"Hello"}');
+  end("gemini");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("gemini")).messages[2].content, "Hello");
+  await click("config");
+  await pick("Claude Code", "sonnet");
+}
 try {
   const file = path.join(tmp, "workspace.json");
   const previous = path.join(tmp, "workspace.previous.json");
@@ -1414,6 +1687,7 @@ Sources:
     passages: [null, 11, null],
     plain: 0,
   });
+  await progress();
   await click("nav:Applications");
   await row(2).click();
   // A narrow window keeps every page inside its width.

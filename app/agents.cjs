@@ -44,7 +44,8 @@ const providers = {
       : "curl -fsSL https://claude.ai/install.sh | bash",
     login: "claude auth login",
     args: (model, web) => [
-      ...["-p", "--output-format", "json", "--tools", web ? "WebSearch" : ""],
+      ...["-p", "--output-format", "stream-json", "--verbose"],
+      ...["--include-partial-messages", "--tools", web ? "WebSearch" : ""],
       ...(web ? ["--allowedTools", "WebSearch"] : []),
       "--safe-mode",
       ...["--strict-mcp-config", "--no-session-persistence"],
@@ -52,8 +53,29 @@ const providers = {
       ...(model ? ["--model", model] : []),
     ],
     answer: ({ out }) => {
-      const r = parse(out);
+      const r = lines(out).findLast((e) => e.type === "result");
       return r?.is_error ? { error: r.result } : { text: r?.result };
+    },
+    progress: (e, now) => {
+      const { type, content_block: block, delta } = e.event ?? {},
+        content = Array.isArray(e.message?.content) ? e.message.content : [];
+      // Each turn starts over, and only the last one is the answer.
+      if (type === "message_start") return { text: "" };
+      if (block?.type === "thinking") return { stage: "thinking" };
+      if (delta?.type === "text_delta" && typeof delta.text === "string")
+        return { stage: "writing", text: now.text + delta.text };
+      const search = content.find(
+        (c) => c?.type === "tool_use" && c.name === "WebSearch",
+      );
+      if (e.type === "assistant" && search)
+        return {
+          stage: "searching",
+          query: search.input?.query,
+          searches: now.searches + 1,
+          text: "",
+        };
+      if (e.type === "user" && content.some((c) => c?.type === "tool_result"))
+        return { stage: "reading" };
     },
     signedIn: async (file) =>
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
@@ -94,6 +116,18 @@ const providers = {
               .filter((e) => e.item?.type === "agent_message" && e.item.text)
               .at(-1)?.item.text,
           };
+    },
+    // Codex sends whole messages, and names a search only once it is done.
+    progress: ({ type, item }, now) => {
+      if (type === "item.completed" && item?.type === "agent_message")
+        return { stage: "writing", text: item.text };
+      if (item?.type !== "web_search") return;
+      if (type === "item.started")
+        return { stage: "searching", query: "", text: "" };
+      if (type !== "item.completed") return;
+      return item.action?.type === "search"
+        ? { stage: "reading", query: item.query, searches: now.searches + 1 }
+        : { stage: "reading", query: "" };
     },
     signedIn: async (file) => (await run(file, ["login", "status"])).code === 0,
     models: async (file) =>
@@ -207,7 +241,13 @@ function environment(file) {
 function run(
   file,
   args,
-  { input = "", cwd = path.dirname(file), signal, timeout = 20000 } = {},
+  {
+    input = "",
+    cwd = path.dirname(file),
+    signal,
+    timeout = 20000,
+    online,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     const shim = file.endsWith(".cmd");
@@ -263,7 +303,8 @@ function run(
       timeout,
     );
     signal?.addEventListener("abort", abort);
-    let received = 0;
+    let received = 0,
+      partial = "";
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8").on("data", (chunk) => {
         if (reason) return;
@@ -274,6 +315,10 @@ function run(
           );
         if (stream === child.stdout) out += chunk;
         else err += chunk;
+        if (!online || stream !== child.stdout) return;
+        const whole = (partial + chunk).split("\n");
+        partial = whole.pop();
+        for (const line of whole) online(line);
       });
     }
     child.stdin.on("error", () => {});
@@ -321,7 +366,37 @@ function transcript(messages) {
     "\n\nWrite only the coach's next reply."
   );
 }
-async function ask(config, messages, cwd, signal, web = false) {
+// Turns an agent's own events into what it is doing now, a few times a second.
+// This is only for the screen. The answer always comes from the full output.
+function reporter(read, send) {
+  let now = { stage: "", query: "", searches: 0, text: "" },
+    timer;
+  const text = (v, max) =>
+    typeof v === "string" ? rearm(v.slice(0, max)) : "";
+  return {
+    line: (line) => {
+      try {
+        const next = read(parse(line), now);
+        if (!next) return;
+        now = { ...now, ...next };
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          send({
+            ...now,
+            query: text(now.query, 120)
+              .replace(/[\p{C}\s]+/gu, " ")
+              .trim(),
+            text: text(now.text, 20000),
+          });
+        }, 250);
+      } catch {
+        // An event in an unknown shape says nothing about progress.
+      }
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+async function ask(config, messages, cwd, signal, web = false, send) {
   const p =
     Object.hasOwn(providers, config.provider) && providers[config.provider];
   if (!p) throw Error("Choose Claude Code, Codex or Gemini, then retry.");
@@ -359,12 +434,17 @@ async function ask(config, messages, cwd, signal, web = false) {
   );
   const text = disarm(transcript(messages));
   const cleanup = config.provider === "Gemini" ? geminiCleanup(cwd) : null;
+  const report = send && p.progress && reporter(p.progress, send);
+  // Ending the program takes a moment, and nothing may appear meanwhile.
+  signal?.addEventListener("abort", () => report?.stop(), { once: true });
   const result = await run(file, p.args(config.model, web), {
     input: config.provider === "Claude Code" ? text : system + "\n\n" + text,
     cwd,
     signal,
     timeout: 600000,
+    online: report?.line,
   }).finally(() => {
+    report?.stop();
     cleanup?.();
   });
   const answer = p.answer(result);

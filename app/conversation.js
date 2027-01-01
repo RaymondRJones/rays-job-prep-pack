@@ -35,6 +35,7 @@ export function createConversation({
   generate,
   openSession,
   product,
+  progress,
   research,
   sessionAgent,
 }) {
@@ -106,11 +107,13 @@ export function createConversation({
             : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}</div>`,
         )
         .join("") +
-      (busy
-        ? `<div class="pending" role="status"><span class="spin"></span><div><b>${queued ? "Queued" : esc(s.config.provider) + " is working"}</b><p>${queued ? "This starts when the sessions before it finish. Keep RayJobPrep open." : "This can take a few minutes, and stops by itself after 10. You can use the rest of the app meanwhile."}</p></div>${queued ? "" : `<time data-since="${running.get(s.id)}" aria-hidden="true"></time>`}</div>`
-        : s.error
-          ? failure(s)
-          : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
+      (queued
+        ? '<div class="pending" role="status"><span class="spin"></span><div><b>Queued</b><p>This starts when the sessions before it finish. Keep RayJobPrep open.</p></div></div>'
+        : busy
+          ? progress.view(s, running.get(s.id))
+          : s.error
+            ? failure(s)
+            : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
     );
   }
   // Suggestions come first. The full text stays one click away.

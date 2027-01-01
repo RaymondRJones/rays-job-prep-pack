@@ -917,3 +917,27 @@ textarea.report {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.pending div {
+  min-width: 0;
+}
+.pending p {
+  overflow-wrap: anywhere;
+}
+/* After a reply, leave room below so the text can grow without scrolling. */
+.said ~ .partial {
+  min-height: 45vh;
+}
+.partial > small {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.partial article {
+  color: var(--muted);
+  scroll-margin-top: 130px;
+}
+.partial table {
+  display: block;
+  overflow-x: auto;
+}
