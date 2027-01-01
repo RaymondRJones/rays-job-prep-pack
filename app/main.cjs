@@ -102,12 +102,26 @@ async function openChrome(url) {
   }
 }
 const tasks = new Map();
-const { workspace, restore } = require("./storage.cjs");
+// A sleeping computer stops an agent halfway through a form. The screen may
+// still turn off, and closing a laptop still puts it to sleep.
+let working = 0,
+  blocker;
+async function stayAwake(work) {
+  if (!working++) blocker = powerSaveBlocker.start("prevent-app-suspension");
+  try {
+    return await work();
+  } finally {
+    if (!--working) powerSaveBlocker.stop(blocker);
+  }
+}
+const { keySaved, workspace, restore } = require("./storage.cjs");
 app.setName("RayJobPrep");
 // Data stays in the folder the app used before it was renamed.
 if (!mac && !app.commandLine.hasSwitch("user-data-dir"))
   app.setPath("userData", path.join(app.getPath("appData"), "Ray Prep"));
-if (!app.requestSingleInstanceLock()) app.quit();
+// "exit" and not "quit", which would save this copy's own key over the one that
+// the open app uses.
+if (!app.requestSingleInstanceLock()) app.exit();
 else
   app.whenReady().then(() => {
     const dir = app.getPath("userData");
@@ -121,6 +135,20 @@ else
       );
       app.quit();
       return;
+    }
+    // Closing saves a new key at once, so start again before anything is stored.
+    // Tests start with an empty folder each time and would all do this.
+    const tries = Number(app.commandLine.getSwitchValue("key-try"));
+    if (
+      !mac &&
+      (!app.commandLine.hasSwitch("use-mock-keychain") ||
+        process.env.RAY_TEST_FIRST_START) &&
+      tries < 3 &&
+      !keySaved(dir)
+    ) {
+      const args = process.argv.slice(1).filter((x) => !/^--key-try/.test(x));
+      app.relaunch({ args: [...args, "--key-try=" + (tries + 1)] });
+      return app.quit();
     }
     nativeTheme.themeSource = "dark";
     // Clear folders left behind if the app closed during a session.
@@ -391,15 +419,17 @@ else
             "rayjobprep-" + require("node:crypto").randomUUID() + "-",
           ),
         );
-        return await step(cwd, controller.signal).finally(() => {
-          try {
-            fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
-          } catch {
-            // A helper may still hold it. Losing the result would be worse: an
-            // application that was sent would look as if it was not. The next
-            // start clears this folder.
-          }
-        });
+        return await stayAwake(() => step(cwd, controller.signal)).finally(
+          () => {
+            try {
+              fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
+            } catch {
+              // A helper may still hold it. Losing the result would be worse: an
+              // application that was sent would look as if it was not. The next
+              // start clears this folder.
+            }
+          },
+        );
       } catch (e) {
         return { error: e.message, usage: e.usage, limit: e.limit };
       } finally {
@@ -426,12 +456,16 @@ else
       (run) =>
       async (_, ...args) => {
         if (!automated || process.env.RAY_TEST_CHROME) await wakeChrome();
-        return run(...args);
+        return stayAwake(() => run(...args));
       };
     ipcMain.handle("assistFind", awake(assist.find));
     ipcMain.handle("assistFill", awake(assist.fill));
-    ipcMain.handle("assistResume", (_, id) => assist.resume(id));
-    ipcMain.handle("assistSubmit", (_, ...args) => assist.submit(...args));
+    ipcMain.handle("assistResume", (_, id) =>
+      stayAwake(() => assist.resume(id)),
+    );
+    ipcMain.handle("assistSubmit", (_, ...args) =>
+      stayAwake(() => assist.submit(...args)),
+    );
     ipcMain.handle("assistStop", (_, id) => assist.stop(id));
     ipcMain.handle("simplifyStatus", () =>
       simplify.status().catch(() => "failed"),
@@ -477,7 +511,8 @@ else
     ipcMain.handle("phoneSend", (_, to, message) => phone.send(to, message));
     win.loadFile(path.join(__dirname, "index.html"));
   });
-app.on("window-all-closed", () => {
+app.on("window-all-closed", () => app.quit());
+// Quitting from the menu skips window-all-closed, so stop running agents here.
+app.on("will-quit", () => {
   for (const controller of tasks.values()) controller.abort();
-  app.quit();
 });

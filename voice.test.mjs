@@ -95,6 +95,9 @@ const app = await _electron.launch({
     ".",
     "--user-data-dir=" + tmp,
     "--use-mock-keychain",
+    // A Mac's sandbox keeps Chrome from reading the stand-in's sound file, and
+    // the microphone is then silent. Only this test runs without it.
+    ...(process.platform === "darwin" ? ["--no-sandbox"] : []),
     "--use-fake-device-for-media-stream",
     "--use-file-for-fake-audio-capture=" + wav,
   ],
