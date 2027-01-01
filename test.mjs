@@ -15,16 +15,18 @@ const cache = path.join(tmp, ".gemini", "tmp");
 // each file appears, and exit after name.end, which holds the exit code.
 const feed = path.join(tmp, "feed");
 fs.mkdirSync(feed);
+// Present while the stand-in Claude is on a plan that includes Fable.
+const plan = path.join(tmp, "plan-max");
 fs.mkdirSync(path.join(cache, "existing-project"), { recursive: true });
 fs.mkdirSync(bin);
 fs.writeFileSync(
   path.join(bin, "fake.cjs"),
   `const fs=require("fs");const [name,...args]=process.argv.slice(2);const a=args.join(" ");
 const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
-if(a==="auth status")say({loggedIn:true});
+if(a==="auth status")say({loggedIn:true,subscriptionType:fs.existsSync(${JSON.stringify(plan)})?"max":"pro"});
 else if(a==="login status")say("Logged in");
-else if(a==="debug models")say({models:[{slug:"gpt-test",visibility:"list"},{slug:"secret",visibility:"hide"}]});
-else if(a==="models list -o json")say([{id:"gemini-test"}]);
+else if(a==="debug models")say({models:[{slug:"gpt-test",visibility:"list",priority:1},{slug:"gpt-6.2-astra",visibility:"list",priority:2},{slug:"gpt-6.10-astra",visibility:"list",priority:3},{slug:"secret",visibility:"hide"}]});
+else if(a==="models list -o json")say([{id:"gemini-test"},{id:"gemini-4-neon"}]);
 else{const input=fs.readFileSync(0,"utf8");
 if(process.env.RAY_TEST_PRIVATE||Boolean(process.env.GEMINI_API_KEY)!==(name==="gemini")||Boolean(process.env.OPENAI_API_KEY)!==(name==="codex")||Boolean(process.env.ANTHROPIC_API_KEY)!==(name==="claude"))throw Error("environment isolation failed");
 if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
@@ -36,6 +38,7 @@ for(let i=0;;){if(fs.existsSync(at+i)){fs.writeSync(1,fs.readFileSync(at+i));i++
 else if(fs.existsSync(at+"end")){process.exitCode=+fs.readFileSync(at+"end","utf8");return}
 else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20)}}
 if(name==="claude"&&input.includes("FAIL_TEST"))return say({type:"result",is_error:true,result:"Something broke"});
+if(name==="claude"&&input.includes("PLAN_TEST"))say({type:"system",subtype:"model_fallback",original_model:"claude-fable-5-2",fallback_model:"claude-opus-5-6"});
 if(name==="claude")say({type:"result",is_error:false,modelUsage:{m:{inputTokens:1200,outputTokens:300}},result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
 if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed",usage:{input_tokens:2000,cached_input_tokens:500,output_tokens:100}})}
 if(name==="gemini"){
@@ -266,7 +269,7 @@ async function progress() {
     Array.from({ length: 60 }, (_, i) => "Line " + i).join("\n\n");
   emit("first", result(final));
   end("first");
-  await p.locator("#reply").waitFor();
+  await p.getByText("Send reply").waitFor();
   assert.equal((await saved("first")).messages[2].content, final);
   assert.equal(await p.locator(".partial, .pending").count(), 0);
   assert.ok(Math.abs((await line("Line 25")) - before) <= 1);
@@ -332,7 +335,7 @@ async function progress() {
   assert.equal(await partial.innerText(), "Text of one");
   emit("one", result("Answer one"));
   end("one");
-  await p.locator("#reply").waitFor();
+  await p.getByText("Send reply").waitFor();
   assert.equal((await saved("one")).messages[2].content, "Answer one");
   assert.equal((await saved("two")).messages[2].content, "Answer two");
   // Codex names a search after it ran, and sends its answer in one piece.
@@ -361,8 +364,49 @@ async function progress() {
   await shows(partial, "Done");
   emit("codex", { type: "turn.completed" });
   end("codex");
-  await p.locator("#reply").waitFor();
+  await p.getByText("Send reply").waitFor();
   assert.equal((await saved("codex")).messages[2].content, "Done");
+  // The next message can be written while an answer is on its way.
+  await ask("queued");
+  const reply = p.locator("[name=answer]");
+  await reply.fill("Wrong PROGRESS_early");
+  await p.getByRole("button", { name: "Send when done" }).click();
+  await p.locator(".said.next").getByText("Wrong PROGRESS_early").waitFor();
+  await click("next-edit");
+  assert.equal(await reply.inputValue(), "Wrong PROGRESS_early");
+  await reply.fill("Then PROGRESS_after");
+  await p.getByRole("button", { name: "Send when done" }).click();
+  await p.screenshot({ path: path.join(tmp, "next-message.png") });
+  await reply.fill("Still typing");
+  const sentBefore = requests().length;
+  emit("queued", item("completed", { type: "agent_message", text: "First" }));
+  emit("queued", { type: "turn.completed" });
+  end("queued");
+  // It goes out by itself, and what was being typed stays in the box.
+  await p.locator("article", { hasText: "First" }).waitFor();
+  for (let i = 0; i < 100 && requests().length === sentBefore; i++)
+    await p.waitForTimeout(50);
+  assert.equal(requests().length, sentBefore + 1);
+  assert.match(
+    requests().at(-1).input,
+    /Coach: First\s+User: Then PROGRESS_after/,
+  );
+  assert.equal(await reply.inputValue(), "Still typing");
+  assert.ok(await reply.evaluate((el) => el === document.activeElement));
+  // A halted answer never sends it.
+  await p.getByRole("button", { name: "Send when done" }).click();
+  await click("stop");
+  await p.getByText("Your next message was not sent.").waitFor();
+  assert.equal(requests().length, sentBefore + 1);
+  const halted = await saved("queued");
+  assert.equal(halted.next, undefined);
+  assert.equal(halted.messages.length, 4);
+  assert.equal(
+    (await p.evaluate(() => api.load())).current.real.drafts[
+      "reply:" + halted.id
+    ],
+    "Still typing",
+  );
   // Gemini answers in one piece and keeps the plain spinner and timer.
   await click("config");
   await pick("Gemini", "gemini-test");
@@ -374,10 +418,10 @@ async function progress() {
   assert.match(await p.locator(".pending time").innerText(), /^0:0\d$/);
   write("gemini", '"response":"Hello"}');
   end("gemini");
-  await p.locator("#reply").waitFor();
+  await p.getByText("Send reply").waitFor();
   assert.equal((await saved("gemini")).messages[2].content, "Hello");
   await click("config");
-  await pick("Claude Code", "claude-sonnet-5-5");
+  await pick("Claude Code", "claude-sonnet-5-6");
 }
 try {
   const file = path.join(tmp, "workspace.json");
@@ -530,16 +574,41 @@ try {
   // Saving the resume moves on to the agent, then to finding roles.
   await p.locator("#profile .primary").click();
   await p.locator("dialog [name=provider]").first().waitFor();
+  assert.equal(await p.locator("[name=model]").inputValue(), "claude-opus-5-6");
+  // This plan has no Fable, so it is offered with a warning and never chosen.
+  const models = () =>
+    p
+      .locator("[name=model] option")
+      .evaluateAll((list) => list.map((x) => x.textContent));
+  assert.match((await models())[0], /Opus 5\.6, strongest on your plan/);
+  assert.match((await models()).at(-1), /Fable 5\.2, may cost extra/);
+  await p.locator('[name=provider][value="Codex"]').check();
+  assert.match((await models())[0], /^gpt-6\.10-astra/);
+  await p.locator('[name=provider][value="Gemini"]').check();
+  assert.match((await models())[0], /^gemini-4-neon/);
+  fs.writeFileSync(plan, "");
+  await p.locator("dialog").getByText("Check again").click();
+  await p
+    .locator("[name=model]")
+    .getByText("Fable")
+    .waitFor({ state: "attached" });
+  await p.waitForFunction(() =>
+    /Fable 5\.2, strongest/.test(
+      document.querySelector("[name=model] option").textContent,
+    ),
+  );
   assert.equal(
     await p.locator("[name=model]").inputValue(),
-    "claude-sonnet-5-5",
+    "claude-fable-5-2",
   );
+  fs.rmSync(plan);
+  await p.locator("[name=model]").selectOption("claude-sonnet-5-6");
   assert.doesNotMatch(await p.locator("[name=model]").innerText(), /Default/);
   await submit();
   await p.getByRole("heading", { name: "Find roles", level: 1 }).waitFor();
   assert.match(
     await p.locator("aside .model").innerText(),
-    /Claude Code · Sonnet 5\.5/,
+    /Claude Code · Sonnet 5\.6/,
   );
   await fill("target", "Platform Engineer");
   await fill("input", "Remote in the US");
@@ -711,13 +780,13 @@ Sources:
   );
   await click("undo");
   assert.equal(await kept(), "Engineer\n- Built billing");
-  // The interview tools are gone, company research took their place.
+  // The interview tools without a use are gone.
   await click("nav:AI tools");
   await p.screenshot({ path: path.join(tmp, "tools.png") });
-  for (const i of [2, 4, 5])
+  for (const i of [4, 5])
     assert.equal(await p.locator(`main [data-do="agent:${i}"]`).count(), 0);
   await p.keyboard.press("Control+k");
-  await p.locator("#find").fill("mock interview");
+  await p.locator("#find").fill("design review");
   await p.getByText("No matches.").waitFor();
   await p.keyboard.press("Escape");
   // A backup with the new fields and sessions restores.
@@ -770,7 +839,7 @@ Sources:
   await click("nav:Overview");
   assert.equal(await p.locator(".remind").count(), 2);
   await click("config");
-  await pick("Claude Code", "claude-sonnet-5-5");
+  await pick("Claude Code", "claude-sonnet-5-6");
   await click("nav:AI tools");
   await click("agent:3");
   await fill("input", "Behavioral practice");
@@ -789,7 +858,7 @@ Sources:
   assert.equal(requests()[0].name, "claude");
   assert.match(
     requests()[0].args.join(" "),
-    /--tools {2}--safe-mode.*--model claude-sonnet-5-5/,
+    /--tools {2}--safe-mode.*--model claude-sonnet-5-6/,
   );
   await click("copy");
   await p.getByText("Copied response").waitFor();
@@ -808,7 +877,7 @@ Sources:
   );
   await click("config");
   await p.locator('[name=provider][value="Codex"]').check();
-  assert.equal(await p.locator("[name=model] option").count(), 1);
+  assert.equal(await p.locator("[name=model] option").count(), 3);
   await pick("Codex", "gpt-test");
   await click("nav:Overview");
   await click("nav:AI tools");
@@ -918,7 +987,7 @@ Sources:
   await click("testAgent");
   await p.getByText(/responded successfully/).waitFor();
   assert.equal(requests().at(-1).input, "Reply with OK.");
-  await pick("Claude Code", "claude-sonnet-5-5");
+  await pick("Claude Code", "claude-sonnet-5-6");
   await p.locator("#reply .primary").click();
   await p.getByText("Share conversation with Claude Code?").waitFor();
   await submit();
@@ -1644,7 +1713,7 @@ Sources:
   }
   // Any other failure stops the rest.
   await click("config");
-  await pick("Claude Code", "claude-sonnet-5-5");
+  await pick("Claude Code", "claude-sonnet-5-6");
   await click("nav:Applications");
   for (const n of [2, 3]) {
     await row(n).click();

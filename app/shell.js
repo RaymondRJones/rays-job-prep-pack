@@ -89,7 +89,9 @@ export function hold(root) {
     : name
       ? `[data-${name}="${CSS.escape(el.dataset[name])}"]`
       : el.name && `[name="${el.name}"]`;
-  const caret = el.id === "search" && el.selectionStart;
+  // An answer can arrive while someone is still typing the next message.
+  const caret =
+    (el.id === "search" || el.form?.id === "reply") && el.selectionStart;
   return () => {
     const next = (at && root.querySelector(area + at)) || main;
     next.focus({ preventScroll: true });

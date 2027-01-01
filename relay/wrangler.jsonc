@@ -1,0 +1,28 @@
+{
+  // See README.md in this folder before deploying.
+  "name": "rayjobprep-phone",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // Phones are paired with this address. Changing it means pairing again.
+  "routes": [{ "pattern": "phone.raymondjones.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "assets": {
+    "directory": "../app/phone",
+    "binding": "ASSETS",
+    "run_worker_first": ["/room/*"],
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // At most 60 new connections a minute from one address.
+  "ratelimits": [
+    {
+      "name": "CONNECTS",
+      "namespace_id": "1001",
+      "simple": { "limit": 60, "period": 60 },
+    },
+  ],
+  // Keeps room names and addresses out of our logs.
+  "observability": { "enabled": false },
+}

@@ -1,0 +1,31 @@
+/* Phone access dialog */
+#phone {
+  display: grid;
+  gap: 16px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+.pair > div {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.qr {
+  width: 220px;
+  border-radius: var(--radius);
+}
+@media (max-width: 620px) {
+  .pair {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+.number {
+  font: 600 28px var(--mono);
+  letter-spacing: 2px;
+  color: var(--text);
+}

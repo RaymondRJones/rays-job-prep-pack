@@ -10,6 +10,7 @@ import {
   agent,
   agentName,
   data,
+  modelName,
   page,
   paused,
   picked,
@@ -29,6 +30,25 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     if (answers.length > 1) [...answers].at(-1).scrollIntoView();
     else main.scrollTop = 0;
   }
+  // A message written while the agent worked is sent after a good answer. After
+  // a failed or stopped one it goes back to the reply box instead.
+  function takeNext(s) {
+    const text = s.next;
+    delete s.next;
+    if (!text) return false;
+    if (!s.error) {
+      s.messages.push({ role: "user", content: text });
+      return true;
+    }
+    const store =
+        [state.real, state.sample].find((d) => d?.history.includes(s)) ?? data,
+      name = "reply:" + s.id;
+    store.drafts ??= {};
+    store.drafts[name] = [text, store.drafts[name]]
+      .filter(Boolean)
+      .join("\n\n");
+    return false;
+  }
   async function generate(s, quiet) {
     if (running.has(s.id)) return;
     running.set(s.id, Date.now());
@@ -47,8 +67,18 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     s.error = answer.error || "";
     if (!s.error) s.messages.push({ role: "assistant", content: answer.text });
     if (answer.usage) s.usage = add(s.usage, answer.usage);
+    if (answer.model && answer.model !== s.config.model) {
+      const missing = modelName(s.config.model),
+        instead = modelName(answer.model);
+      s.config = { ...s.config, model: answer.model };
+      notify(
+        `${missing} was not available, so ${instead} answered. To always use another model, open AI agent.`,
+      );
+    }
     usage.count(usage.tool(s), s.config.provider, answer);
+    const more = takeNext(s);
     save();
+    if (more) return generate(s, quiet);
     const news = s.title + (s.error ? " needs attention" : " is ready");
     if (!quiet)
       alertAway(
@@ -81,7 +111,16 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     state.prefs.waiting = { ids, ...paused };
     save();
   }
-  const matches = (n) => n + (n === 1 ? " role match" : " role matches");
+  const matches = (list) => {
+    const n = list.length,
+      match = list.every((s) => s.index === 6);
+    return `${n} ${match ? "role match" : "session"}${n === 1 ? "" : match ? "es" : "s"}`;
+  };
+  function enqueue(list) {
+    queue.push(...list);
+    keepQueue();
+    drain();
+  }
   async function drain() {
     if (draining) return;
     draining = true;
@@ -109,14 +148,15 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     }
     draining = false;
     keepQueue();
-    const ready = finished.filter((s) => !s.error).length,
+    const good = finished.filter((s) => !s.error),
+      ready = good.length,
       failed = finished.some((s) => s.error && s.error !== "Stopped");
     finished = [];
     // A notice about the pause belongs above whatever page is open.
     if (paused && !dialog.open) render();
     else refreshActivity();
     if (!ready && !failed && !paused) return;
-    const done = matches(ready) + (ready === 1 ? " is ready" : " are ready");
+    const done = matches(good) + (ready === 1 ? " is ready" : " are ready");
     const news = paused
       ? (ready ? done + ". " : "") + "The rest wait for your plan's limit"
       : done + (failed ? ". The rest need attention" : "");
@@ -164,9 +204,7 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
           job: job.id,
         }));
         store.history.unshift(...added);
-        queue.push(...added);
         picked.clear();
-        keepQueue();
         commit();
         toast(
           paused
@@ -175,7 +213,7 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
               ? "Comparing 1 role"
               : "Comparing " + added.length + " roles",
         );
-        drain();
+        enqueue(added);
       },
       "Compare",
     );
@@ -188,9 +226,9 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     showAnswer();
     land();
   }
-  const mine = () => queue.filter((s) => data.history.includes(s)).length;
+  const mine = () => queue.filter((s) => data.history.includes(s));
   notices.push(() => {
-    if (!paused || !mine() || !["History", "AI tools"].includes(page))
+    if (!paused || !mine().length || !["History", "AI tools"].includes(page))
       return "";
     const { text, resets, auto } = paused,
       later = resets > Date.now();
@@ -205,6 +243,8 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     if (paused?.auto && Date.now() >= paused.resets && !dialog.open) resume();
   }, 15000);
   // Pick up what was waiting when the app closed, but start nothing unasked.
+  for (const store of [state.real, state.sample])
+    for (const s of store?.history ?? []) if (s.next) takeNext(s);
   {
     const {
       ids = [],
@@ -256,5 +296,5 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
       openSession(data.history.find((s) => s.id === k));
     },
   });
-  return { generate, openSession };
+  return { enqueue, generate, openSession };
 }

@@ -20,13 +20,14 @@ Open the app and choose **Explore sample data** to look around, or save your res
 - **Track** applications, contacts and next steps, and see which ways of applying lead to interviews
 - **Find** jobs that are open now at about 200 companies
 - **Apply** with Claude Code filling in employers' forms in your own Chrome. Nothing is sent until you approve it, and every answer is kept with the role
-- **Prepare** with your own Claude Code, Codex or Gemini: resume and LinkedIn reviews, role match, company research, outreach drafts and scored work stories
+- **Prepare** with your own Claude Code, Codex or Gemini: resume and LinkedIn reviews, role match, company research, outreach drafts, scored work stories and mock interviews you can answer out loud
 - **Stay private.** Your workspace is encrypted on your computer. There is no account, server or tracking
 
 ## Guides
 
 - [Tracking applications and outreach](docs/guide/tracking.md), with keyboard shortcuts and stories
 - [Applying](docs/guide/applying.md)
+- [Using it from your phone](docs/guide/phone.md)
 - [AI agents and tools](docs/guide/ai-tools.md)
 - [Data and privacy](docs/guide/privacy.md)
 - [New versions and problem reports](docs/guide/updates.md)

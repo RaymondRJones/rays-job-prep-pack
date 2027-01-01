@@ -1,6 +1,6 @@
 // Applying in everyday Chrome: standing answers that are asked once, progress,
 // and the review of every answer before anything is sent. assist.cjs does the work.
-import { day, standing } from "./data.js";
+import { day, standing, resumeFor } from "./data.js";
 import { followUp, logged, onSimplify, update } from "./records.js";
 import { gallery, keepSent } from "./sent.js";
 import { clock, sentence } from "./usage.js";
@@ -126,7 +126,7 @@ export function createAssist(ui) {
               a.company.toLowerCase() === job.company.trim().toLowerCase()),
         )
         .map(({ question, answer }) => ({ question, answer })),
-      resume: data.resume ?? "",
+      resume: resumeFor(data, job) ?? "",
       // Only the ones the person allowed, without open questions.
       stories: (data.stories ?? [])
         .filter((x) => x.use && !/\[[^\]]+\]/.test(x.text))
@@ -317,7 +317,7 @@ export function createAssist(ui) {
           missing.map((x, i) => v["m" + i]?.trim() ?? ""),
           fields.map((x, i) => (draft(x) ? v["f" + i]?.trim() : undefined)),
         );
-        keepSent(job, filled(mine));
+        keepSent(job, mine.store, filled(mine));
         // Saved first, so a crash cannot lead to sending it twice.
         job.opened = day();
         ui.save();
@@ -360,7 +360,6 @@ export function createAssist(ui) {
     })),
     agreed: mine.result.agreed,
     steps: mine.steps,
-    resume: mine.store.resume ?? "",
   });
   // Kept apart from the record, because pictures are large.
   async function keepShots(mine, job) {
@@ -544,7 +543,7 @@ export function createAssist(ui) {
       done();
     },
     "assist-leave"() {
-      keepSent(record(), filled(run));
+      keepSent(record(), run.store, filled(run));
       record().opened = day();
       ui.save();
       ui.close();

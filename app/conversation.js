@@ -16,6 +16,7 @@ import {
   shortcut,
 } from "./dom.js";
 import { modal, problem, toast } from "./messages.js";
+import { render } from "./shell.js";
 import { tokens } from "./usage.js";
 import {
   agentName,
@@ -28,6 +29,7 @@ import {
   queue,
   reviewing,
   running,
+  save,
   session,
   state,
 } from "./state.js";
@@ -41,6 +43,7 @@ export function createConversation({
   research,
   sessionAgent,
   stories,
+  voice,
 }) {
   // Very long or malformed replies can stall the Markdown parser, so show those as text.
   // Only web searches may show links, since those are their sources.
@@ -110,7 +113,7 @@ export function createConversation({
         .map((m, i) =>
           m.role === "user"
             ? `<section class="said"><small>You</small><p>${esc(m.content)}</p></section>`
-            : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}</div>`,
+            : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}${s.index === 2 ? voice.reader(s, i + 2) : ""}</div>`,
         )
         .join("") +
       (queued
@@ -118,10 +121,21 @@ export function createConversation({
           ? '<div class="pending" role="status"><div><b>Paused</b><p>Choose Continue now above to start the waiting sessions.</p></div></div>'
           : '<div class="pending" role="status"><span class="spin"></span><div><b>Queued</b><p>This starts when the sessions before it finish. Keep RayJobPrep open.</p></div></div>'
         : busy
-          ? progress.view(s, running.get(s.id))
+          ? progress.view(s, running.get(s.id)) + upNext(s)
           : s.error
             ? failure(s)
-            : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
+            : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}${controls(s)}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
+    );
+  }
+  const controls = (s) =>
+    voice.bar("reply:" + s.id) + (s.index === 2 ? voice.option() : "");
+  // Written while the agent works, and sent once its answer is there.
+  function upNext(s) {
+    return (
+      (s.next
+        ? `<section class="said next"><small>Sends when this answer is done</small><p>${esc(s.next)}</p><div class="quick">${btn("next-edit", "Edit", "pencil")}${btn("next-remove", "Remove", "x")}</div></section>`
+        : "") +
+      `<form id="reply" class="stack">${area(s.next ? "Add to your next message" : "Your next message", "answer", drafts()["reply:" + s.id], "Write it now. It is sent when this answer is done…")}${controls(s)}<footer><button class="primary" title="${shortcut("Enter")}">Send when done</button></footer></form>`
     );
   }
   // Suggestions come first. The full text stays one click away.
@@ -156,7 +170,7 @@ export function createConversation({
           : /sign|log ?in|auth|credential|401/i.test(s.error)
             ? "Your agent may be signed out. Choose Change agent for the sign-in command."
             : "";
-    return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}${help ? "" : btn("report:session", "Report a problem", "bug")}</div></section>`;
+    return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.${drafts()["reply:" + s.id]?.trim() ? " Your next message was not sent. It is kept for after this answer." : ""}</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}${help ? "" : btn("report:session", "Report a problem", "bug")}</div></section>`;
   }
   function enhance() {
     if (!session) return;
@@ -235,7 +249,14 @@ export function createConversation({
   }
   onSubmit({
     reply(v) {
-      if (v.answer.trim()) continueSession(v.answer);
+      if (!v.answer.trim()) return;
+      if (!running.has(session.id)) return continueSession(v.answer);
+      session.next = [session.next, v.answer.trim()]
+        .filter(Boolean)
+        .join("\n\n");
+      delete drafts()["reply:" + session.id];
+      save();
+      render();
     },
   });
   document.addEventListener("click", async (e) => {
@@ -249,6 +270,35 @@ export function createConversation({
     retry(k) {
       if (k) openSession(data.history.find((s) => s.id === k));
       continueSession();
+    },
+    "next-edit"() {
+      const s = session;
+      if (!s.next) return;
+      keepDraft(
+        "reply:" + s.id,
+        [s.next, drafts()["reply:" + s.id]].filter(Boolean).join("\n\n"),
+      );
+      delete s.next;
+      save();
+      render();
+      $("#reply textarea").focus();
+    },
+    "next-remove"() {
+      const s = session,
+        text = s.next;
+      delete s.next;
+      save();
+      render();
+      toast("Next message removed", [
+        [
+          "Undo",
+          () => {
+            // The answer may be done by now, so it goes back to the box.
+            keepDraft("reply:" + s.id, text);
+            render();
+          },
+        ],
+      ]);
     },
     async copy(k) {
       await navigator.clipboard.writeText(session.messages.at(k ?? -1).content);
