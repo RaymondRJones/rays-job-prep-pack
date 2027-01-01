@@ -38,6 +38,7 @@ export function createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  usage,
   voice,
 }) {
   const toolGroups = [
@@ -106,9 +107,9 @@ export function createTools({
         heading(
           "AI tools",
           "Each session runs in your own AI agent.",
-          btn("nav:Scheduled work", "Scheduled work", "calendar-clock") +
-            btn("usage", "Usage", "gauge"),
+          btn("nav:Scheduled work", "Scheduled work", "calendar-clock"),
         ) +
+        usage.line(state.config.provider) +
         setupNotice() +
         `<div class="split"><div class="goals">${toolList()}</div><section><div class="row"><h2>Recent sessions</h2>${data.history.length > 5 ? btn("nav:History", "View all", "", "link") : ""}</div>${data.history.slice(0, 5).map(sessionRow).join("") || "<p>Finished sessions appear here so you can pick them up again.</p>"}</section></div>`
       );

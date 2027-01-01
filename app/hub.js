@@ -227,6 +227,7 @@ export function createHub(ui) {
         "Jobs that are open right now, from the companies’ own job boards. Claude fills in the form, and nothing is sent until you say so.",
         ui.phoneButton() + btn("assist-setup", "My details", "list-checks"),
       ) +
+      ui.usage("Claude Code") +
       ui.assist.card() +
       connect() +
       `<form id="finder" class="finder"><label>Job title<input name="title" value="${esc(wanted().title)}" placeholder="For example, Senior Backend Engineer" required></label><label>Where<input name="where" value="${esc(wanted().where)}" placeholder="United States, including remote"></label><button ${searching ? "disabled" : ""}>${icon("search")}Search</button></form>` +

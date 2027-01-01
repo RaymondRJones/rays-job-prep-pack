@@ -457,6 +457,109 @@ function run(
     child.stdin.end(input);
   });
 }
+// What is left of a plan. The agent asks its own provider, with its own
+// sign-in, and no model runs, so this uses none of the plan.
+const claudeLimits = (r) => {
+  const all = r?.rate_limits;
+  const list = all?.limits ?? [
+    { ...all?.five_hour, kind: "session" },
+    { ...all?.seven_day, kind: "weekly_all" },
+  ];
+  return list.map((x) => ({
+    week: x.kind !== "session",
+    // Some models have a weekly limit of their own.
+    model: x.scope?.model?.display_name ?? "",
+    used: x.percent ?? x.utilization,
+    resets: Date.parse(x.resets_at),
+  }));
+};
+const codexLimits = (r) =>
+  [r?.rateLimits?.primary, r?.rateLimits?.secondary]
+    .filter(Boolean)
+    .map((x) => ({
+      week: x.windowDurationMins > 1440,
+      model: "",
+      used: x.usedPercent,
+      resets: x.resetsAt * 1000,
+    }));
+const plans = {
+  "Claude Code": {
+    args: [
+      ...["-p", "--input-format", "stream-json"],
+      ...["--output-format", "stream-json", "--verbose", "--tools", ""],
+      ...["--safe-mode", "--strict-mcp-config", "--no-session-persistence"],
+    ],
+    first: {
+      type: "control_request",
+      request_id: "usage",
+      request: { subtype: "get_usage" },
+    },
+    next: (e) =>
+      e.type === "control_response" && {
+        done: claudeLimits(e.response?.response),
+      },
+  },
+  Codex: {
+    args: ["app-server"],
+    first: {
+      id: 1,
+      method: "initialize",
+      params: { clientInfo: { name: "rayjobprep", version: "1" } },
+    },
+    next: (e) =>
+      e.id === 1
+        ? {
+            say: [
+              { method: "initialized" },
+              { id: 2, method: "account/rateLimits/read" },
+            ],
+          }
+        : e.id === 2 && { done: codexLimits(e.result) },
+  },
+};
+// Null when the agent does not say, such as with an API key or an old version.
+function planLeft(name) {
+  const plan = Object.hasOwn(plans, name) && plans[name],
+    file = plan && find(providers[name].bin);
+  if (!file) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const { child, stop } = launch(file, plan.args, path.dirname(file));
+    const finish = (list) => {
+      clearTimeout(timer);
+      stop();
+      const good = list?.filter((x) => Number.isFinite(x.used)) ?? [];
+      resolve(
+        good.length
+          ? good.slice(0, 8).map((x) => ({
+              week: x.week,
+              model: String(x.model).slice(0, 40),
+              left: Math.min(100, Math.max(0, 100 - Math.round(x.used))),
+              resets: x.resets > 0 ? x.resets : 0,
+            }))
+          : null,
+      );
+    };
+    const timer = setTimeout(finish, 15000);
+    const say = (v) => child.stdin.write(JSON.stringify(v) + "\n");
+    child.stdin.on("error", () => {});
+    child.stderr.resume();
+    child.on("error", () => finish());
+    child.on("close", () => finish());
+    child.stdout.setEncoding("utf8").on(
+      "data",
+      eachLine((line) => {
+        try {
+          const step = plan.next(parse(line) ?? {});
+          step?.say?.forEach(say);
+          if (step?.done) finish(step.done);
+        } catch {
+          finish();
+        }
+      }),
+    );
+    say(plan.first);
+  });
+}
 const status = () =>
   Promise.all(
     Object.entries(providers).map(async ([name, p]) => {
@@ -617,4 +720,5 @@ module.exports = {
   eachLine,
   claudeUsage,
   limitOf,
+  planLeft,
 };

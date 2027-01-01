@@ -148,7 +148,9 @@ try {
       .first();
   const jobs = () =>
     p.evaluate(() => api.load().then((v) => v.current.real.jobs));
-  const extension = () =>
+  // Chrome removes extension folders it does not know, at a time of its own
+  // choosing. Once this stand-in is there, it stays for the rest of the run.
+  const plant = () =>
     fs.mkdirSync(
       path.join(
         tmp,
@@ -156,6 +158,17 @@ try {
       ),
       { recursive: true },
     );
+  let planted;
+  const extension = () => {
+    plant();
+    planted ??= setInterval(() => {
+      try {
+        plant();
+      } catch {
+        // Windows refuses while Chrome is still removing it. Try again soon.
+      }
+    }, 25).unref();
+  };
   await click("config");
   await p.locator('[name=provider][value="Claude Code"]').check();
   await p.locator("dialog .primary").click();

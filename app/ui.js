@@ -102,7 +102,14 @@ dialog.onclose = () => {
     notify("Draft kept. Open it again to finish or discard it.");
 };
 const looks = createLooks({ render });
-const usage = createUsage({ esc, modal, save, prefs: () => state.prefs });
+const usage = createUsage({
+  esc,
+  icon,
+  modal,
+  save,
+  prefs: () => state.prefs,
+  config: () => state.config,
+});
 const sent = createSent({ esc, btn, ago, modal, data: () => data });
 const product = createViews({
   sent,
@@ -208,6 +215,7 @@ function useClaude() {
 }
 const hub = createHub({
   count: usage.count,
+  usage: usage.line,
   assist,
   open: (page) => go(page),
   useClaude,
@@ -310,6 +318,7 @@ const { start, write, tools, setup } = createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  usage,
   voice,
 });
 const { overview, allDue } = createOverview({ product, rates, setup });
