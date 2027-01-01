@@ -304,9 +304,10 @@ else
     let blocker = null;
     const phone = phones({
       dir,
-      relay:
-        ((automated || !app.isPackaged) && process.env.RAY_PHONE_RELAY) ||
-        phoneRelay,
+      // Automated runs never contact the real relay.
+      relay: automated
+        ? process.env.RAY_PHONE_RELAY
+        : (!app.isPackaged && process.env.RAY_PHONE_RELAY) || phoneRelay,
       emit: (name, value) => {
         if (!win.isDestroyed()) win.webContents.send(name, value);
       },

@@ -3,6 +3,9 @@
   "name": "rayjobprep-phone",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  // Phones are paired with this address. Changing it means pairing again.
+  "routes": [{ "pattern": "phone.raymondjones.dev", "custom_domain": true }],
+  "workers_dev": false,
   "assets": {
     "directory": "../app/phone",
     "binding": "ASSETS",

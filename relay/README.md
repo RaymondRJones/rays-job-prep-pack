@@ -4,16 +4,14 @@ A small Cloudflare Worker that connects a phone to the RayJobPrep app it was pai
 
 ## Put it online
 
-You need a Cloudflare account. The free plan is enough to start.
+It runs at `https://phone.raymondjones.dev`. To deploy it, sign in to the Cloudflare account that has that domain:
 
 ```sh
 npx wrangler@4 login
 npx wrangler@4 deploy --config relay/wrangler.jsonc
 ```
 
-Wrangler prints the address, such as `https://rayjobprep-phone.<your-account>.workers.dev`. Put it in `phoneRelay` in `package.json` and build the app. While `phoneRelay` is empty, the app shows nothing about phones.
-
-**Choose the address before you release.** Phones are paired with that address, so changing it later means everyone has to add their phone again. Use your own domain if you plan to have one.
+The address is in `routes` in `wrangler.jsonc`, and in `phoneRelay` in `package.json` for the app. **Don't change it after a release.** Phones are paired with that address, so everyone would have to add their phone again. If `phoneRelay` is empty, the app shows nothing about phones.
 
 Deploy again after any change to `relay` or `app/phone`. Released apps keep using the deployed page, so keep it working with older versions of the app.
 

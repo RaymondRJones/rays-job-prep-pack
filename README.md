@@ -70,8 +70,6 @@ On Simplify's first data collection question, RayJobPrep chooses **Essentials on
 
 ## Use it from your phone
 
-This appears only in builds that have a phone relay set up.
-
 Choose **Use from your phone** on the **Apply** page, then scan the code with your phone's camera. It opens a page in your browser, with no app or account to install. Type what you are looking for, tick jobs and choose **Review**. You see the jobs, resume and credits before anything is sent, and Simplify Autopilot submits only after you confirm. Jobs that Autopilot does not support still need you at the computer.
 
 Your computer does the work, so keep it on with RayJobPrep open. While a phone is added, RayJobPrep stops the computer from going to sleep by itself. Closing a laptop's lid still does. If the connection drops while sending, nothing is sent again. Check **In progress** first.
