@@ -10,6 +10,7 @@ import {
   agent,
   agentName,
   data,
+  modelName,
   page,
   paused,
   picked,
@@ -29,6 +30,25 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     if (answers.length > 1) [...answers].at(-1).scrollIntoView();
     else main.scrollTop = 0;
   }
+  // A message written while the agent worked is sent after a good answer. After
+  // a failed or stopped one it goes back to the reply box instead.
+  function takeNext(s) {
+    const text = s.next;
+    delete s.next;
+    if (!text) return false;
+    if (!s.error) {
+      s.messages.push({ role: "user", content: text });
+      return true;
+    }
+    const store =
+        [state.real, state.sample].find((d) => d?.history.includes(s)) ?? data,
+      name = "reply:" + s.id;
+    store.drafts ??= {};
+    store.drafts[name] = [text, store.drafts[name]]
+      .filter(Boolean)
+      .join("\n\n");
+    return false;
+  }
   async function generate(s, quiet) {
     if (running.has(s.id)) return;
     running.set(s.id, Date.now());
@@ -47,8 +67,18 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     s.error = answer.error || "";
     if (!s.error) s.messages.push({ role: "assistant", content: answer.text });
     if (answer.usage) s.usage = add(s.usage, answer.usage);
+    if (answer.model && answer.model !== s.config.model) {
+      const missing = modelName(s.config.model),
+        instead = modelName(answer.model);
+      s.config = { ...s.config, model: answer.model };
+      notify(
+        `${missing} was not available, so ${instead} answered. To always use another model, open AI agent.`,
+      );
+    }
     usage.count(usage.tool(s), s.config.provider, answer);
+    const more = takeNext(s);
     save();
+    if (more) return generate(s, quiet);
     const news = s.title + (s.error ? " needs attention" : " is ready");
     if (!quiet)
       alertAway(
@@ -205,6 +235,8 @@ export function createRuns({ alertAway, configure, progress, redraw, usage }) {
     if (paused?.auto && Date.now() >= paused.resets && !dialog.open) resume();
   }, 15000);
   // Pick up what was waiting when the app closed, but start nothing unasked.
+  for (const store of [state.real, state.sample])
+    for (const s of store?.history ?? []) if (s.next) takeNext(s);
   {
     const {
       ids = [],

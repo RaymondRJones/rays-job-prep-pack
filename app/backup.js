@@ -203,7 +203,9 @@ function session(s) {
     "story",
     "decisions",
     "usage",
+    "next",
   ]);
+  check(text(s.next ?? ""));
   if (s.usage !== undefined) {
     const names = ["calls", "input", "output", "cost"];
     fields(s.usage, names);

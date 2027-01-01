@@ -187,12 +187,27 @@ const assist = createAssist({
   everyday: (id) => everyday(id),
   asked: (id) => asked(id),
 });
+// Opus is on every paid plan. A plan with a stronger model gets that one, unless
+// someone chose another meanwhile.
+function useClaude() {
+  const first = { provider: "Claude Code", model: "claude-opus-5-6" };
+  state.config = first;
+  api.agents().then(
+    (list) => {
+      const [best] = list.find((a) => a.name === first.provider)?.models ?? [];
+      if (!best || state.config !== first) return;
+      state.config = { ...first, model: best.id };
+      save();
+      render();
+    },
+    () => {},
+  );
+}
 const hub = createHub({
   count: usage.count,
   assist,
   open: (page) => go(page),
-  useClaude: () =>
-    (state.config = { provider: "Claude Code", model: "claude-sonnet-5-5" }),
+  useClaude,
   esc,
   icon,
   btn,

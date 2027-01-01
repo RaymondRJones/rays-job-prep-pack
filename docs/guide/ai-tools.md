@@ -8,9 +8,11 @@ Tracking works without an agent. AI tools run one of these command-line agents, 
 | Codex       | `npm install -g @openai/codex`                                                                                | `codex login`                         |
 | Gemini      | `npm install -g @google/gemini-cli`                                                                           | Set `GEMINI_API_KEY`, or run `gemini` |
 
-Select **Connect agent**, choose a configured agent, pick a model and click **Use agent**. The first model is the suggested one. If an agent cannot list its models, it chooses for you. **Test connection** sends one short check through the selected CLI without adding your profile or chat history. It counts toward provider usage and does not save a chat in RayJobPrep. A configured agent can still have an expired login or exhausted quota.
+Select **Connect agent**, choose a configured agent, pick a model and click **Use agent**. The first model is the strongest one on your plan, and is selected for you: Claude Fable on Claude Max, Claude Opus on other Claude plans, the newest GPT Astra in Codex and Gemini Neon. Claude bills Fable as extra usage on plans that do not include it, so there it is marked and never chosen for you. Stronger models are slower and use up a plan faster, so pick a lighter one if you reach your limit. The same choice is used for filling in applications. If Claude cannot use the model you chose, a lighter one answers and RayJobPrep tells you which. If an agent cannot list its models, it chooses for you. **Test connection** sends one short check through the selected CLI without adding your profile or chat history. It counts toward provider usage and does not save a chat in RayJobPrep. A configured agent can still have an expired login or exhausted quota.
 
 New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request. RayJobPrep asks before sending a conversation to another provider on retry or sending the first message from a restored session. Canceling leaves your draft intact.
+
+While an answer is being written you can already write your next message. **Send when done** sends it as soon as the answer is there. You can edit or remove it until then. If the answer fails, you stop it or the app closes, the message is not sent and waits in the reply box.
 
 ## Company research
 
