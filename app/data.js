@@ -55,7 +55,7 @@ export const agents = [
     "Practice one question at a time.",
     "Interview focus (optional)",
     "Start interview",
-    "Conduct a realistic job interview. First ask ONE specific question only. After each answer give brief actionable feedback, then one follow-up or next question. When asked to finish, summarize performance and give a practice plan.",
+    "Conduct a realistic job interview. First ask ONE specific question only. After each answer give brief actionable feedback, then one follow-up or next question. Write questions and feedback the way an interviewer would say them, because they may be read aloud: short plain sentences, no tables. Answers may be spoken and turned into text by software, so never criticize spelling, punctuation or a word that was clearly misheard, and ask if one changes the meaning. When asked to finish, summarize performance and give a practice plan.",
   ],
   [
     "Outreach writer",
@@ -103,7 +103,7 @@ export const agents = [
     "Search the web for openings that fit your target role.",
     "Location and preferences",
     "Find roles",
-    "Use web search to find up to 15 current job openings for the target role and preferences. Start with one sentence on what you searched for. Then a table with exactly these columns: Role, Company, Location, Pay, Posted, Link, Why it fits. One row per opening, best fit first. Link is the full address of that one posting, copied exactly from a search result. Never build or guess an address. Prefer the employer's own careers page, then Greenhouse, Lever or Ashby, then job boards. Leave out openings that look closed or have no link of their own. Write Unknown for a location, pay or date the source does not state. If you find fewer than 15, list fewer. Finish with one sentence on how to widen or narrow the search.",
+    "Use web search to find up to 15 current job openings for the target role and preferences. Start with one sentence on what you searched for. Then a table with exactly these columns: Role, Company, Location, Pay, Posted, Link, Why it fits. One row per opening, best fit first. Link is the full address of that one posting, copied exactly from a search result. Never build or guess an address. Prefer the employer's own careers page, then Greenhouse, Lever or Ashby, then job boards. Include only openings posted in the last 30 days, or that the page itself shows as open now. Leave out openings that look closed, are older or have no link of their own. Write Unknown for a location, pay or date the source does not state. If you find fewer than 15, list fewer. Finish with one sentence on how to widen or narrow the search.",
   ],
   [
     "Story coach",
@@ -122,7 +122,7 @@ export const agents = [
 // contacts, so a malicious page has nothing personal to leak.
 export const webTools = [7, 8];
 // No longer offered. Old sessions still open and continue.
-export const retired = [2, 4, 5];
+export const retired = [4, 5];
 export const stages = [
   "Applied",
   "Screening",
@@ -141,6 +141,54 @@ export const ways = [
   "Job board",
   "Simplify",
   "Other",
+];
+// Questions most applications ask. An empty answer means ask each time.
+const accept = ["Always accept", "Ask me"];
+export const standing = [
+  { key: "legalName", label: "Full legal name, as on your ID" },
+  { key: "address", label: "Home address with ZIP code" },
+  {
+    key: "authorized",
+    label: "Are you authorized to work in the US?",
+    options: ["Yes", "No"],
+  },
+  {
+    key: "sponsor",
+    label: "Will you need visa sponsorship, now or later?",
+    options: ["No", "Yes"],
+  },
+  {
+    key: "noncompete",
+    label: "Do you have an active non-compete or similar agreement?",
+    options: ["No", "Yes"],
+  },
+  {
+    key: "relocate",
+    label: "Are you willing to relocate?",
+    options: ["No", "Yes"],
+  },
+  { key: "start", label: "Earliest start date or notice period" },
+  { key: "pay", label: "What to say about expected pay" },
+  {
+    key: "voluntary",
+    label: "Voluntary questions, such as gender, race or veteran status",
+    options: ["Use what Simplify fills in", "Decline to answer"],
+  },
+  {
+    key: "privacy",
+    label: "Required privacy policies, for jobs you choose to apply to",
+    options: accept,
+  },
+  {
+    key: "interviewAi",
+    label: "Rules against using AI during interviews",
+    options: accept,
+  },
+  {
+    key: "marketing",
+    label: "Marketing messages and talent pools",
+    options: ["No", "Yes"],
+  },
 ];
 export const contacts = ["Sent", "Replied", "Meeting", "Closed", "Draft"];
 export const day = (offset = 0) => {
@@ -412,6 +460,11 @@ ${fits.map((row) => `| ${row.join(" | ")} |`).join("\n")}
   );
   return data;
 }
+// The resume version with this ID. Without one, the main resume is used.
+export const version = (data, id) =>
+  id ? data.resumes?.find((x) => x.id === id) : undefined;
+export const resumeFor = (data, job) =>
+  version(data, job?.resume)?.text ?? data.resume;
 export function prompt(index, text, job, data) {
   const web = webTools.includes(index);
   const context = {
@@ -422,7 +475,8 @@ export function prompt(index, text, job, data) {
       title: job.name,
       description: web ? "" : job.notes,
     },
-    resume: ![0, 5, 9].includes(index) && !web ? data.resume : undefined,
+    resume:
+      ![0, 5, 9].includes(index) && !web ? resumeFor(data, job) : undefined,
     input: text,
   };
   return [

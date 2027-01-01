@@ -18,12 +18,15 @@ export function createPalette() {
     ["edit:people", "Add contact", "plus"],
     ["story:new", "Add story", "plus"],
     ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
+    ["nav:Resumes", "Go to Resume versions", "file-text"],
+    ["nav:Scheduled work", "Go to Scheduled work", "calendar-clock"],
     ["nav:Response rates", "Go to Response rates", "chart-no-axes-column"],
     ...agents
       .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
       .filter((_, j) => !retired.includes(j) && j !== 9),
     ["linkedin", "Open my LinkedIn", "external-link"],
     ["config", "Choose AI agent", "cpu"],
+    ["usage", "AI usage", "gauge"],
     ["backup", "Local data and backups", "database"],
     ["report", "Report a problem", "bug"],
     [

@@ -34,7 +34,24 @@ export function hide() {
 // News that arrives on its own must not push out an Undo.
 export const notify = (...message) =>
   buttons.length ? waiting.push(message) : toast(...message);
+// Takes back news whose action has been used another way, so it does not stay
+// up and hold back what comes next. Named by its action or its text.
+export function retract(what) {
+  waiting = waiting.filter(
+    ([text, actions = []]) =>
+      text !== what && actions.every(([, action]) => action !== what),
+  );
+  if (buttons.includes(what) || output.firstChild?.textContent === what) hide();
+}
 export const problem = (msg) => toast(msg, [], 9000);
+// Closes the dialog and waits until everything that listens for it has run.
+// An application started before that would be ended by the late event.
+export const closed = () =>
+  new Promise((done) => {
+    if (!dialog.open) return done();
+    dialog.addEventListener("close", () => done(), { once: true });
+    dialog.close();
+  });
 // Messages belong to the workspace they came from.
 export function forget() {
   waiting = [];

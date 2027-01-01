@@ -5,13 +5,33 @@ import { $, main } from "./dom.js";
 import { problem } from "./messages.js";
 
 const providers = ["Claude Code", "Codex", "Gemini"];
+// Earlier versions saved a short name that could mean a different model later.
+const exact = {
+  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-5",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-1",
+};
 const agentConfig = (c) =>
   providers.includes(c?.provider)
-    ? { provider: c.provider, model: c.model || "" }
+    ? {
+        provider: c.provider,
+        model:
+          (c.provider === "Claude Code" && exact[c.model]) || c.model || "",
+      }
     : { provider: "", model: "" };
-// Claude models are short names such as "sonnet".
-export const modelName = (id) =>
-  /^[a-z]+$/.test(id) ? id[0].toUpperCase() + id.slice(1) : id;
+// "claude-sonnet-5-5" reads as "Sonnet 5.5". Old sessions may say "sonnet".
+export const modelName = (id) => {
+  const [, name, version = ""] =
+    /^claude-([a-z]+)((?:-\d{1,2}){1,2})$/.exec(id) ??
+    /^([a-z]+)$/.exec(id) ??
+    [];
+  return name
+    ? name[0].toUpperCase() +
+        name.slice(1) +
+        version.replace("-", " ").replace("-", ".")
+    : id;
+};
 export const agentName = (c) =>
   c.provider
     ? c.provider + (c.model ? " · " + modelName(c.model) : "")
@@ -79,6 +99,9 @@ export const unseen = new Set();
 export const running = new Map();
 // Sessions started together wait here and run one at a time.
 export let queue = [];
+// Why the queue is not moving: what to say, when the plan's limit resets and
+// whether to continue by itself then. Null while it runs.
+export let paused = null;
 export const demo = () => data !== state.real;
 export const prefs = () => (demo() ? samplePrefs : state.prefs);
 export function keepPref(name, value) {
@@ -129,6 +152,7 @@ export function set(next) {
     resumeFile = resumeFile,
     newFile = newFile,
     queue = queue,
+    paused = paused,
     notice = notice,
     limit = limit,
     lastPick = lastPick,
@@ -163,9 +187,10 @@ export async function replaceWorkspace(real) {
 export const draftName = (el) =>
   ({
     profile: "profile:" + el.name,
-    run: (el.name === "role" ? "role:" : "tool:") + agent,
+    run: ({ role: "role:", version: "version:" }[el.name] ?? "tool:") + agent,
     reply: "reply:" + session?.id,
     story: `story:${el.form?.dataset.id}:${el.name}`,
+    version: `resume:${el.form?.dataset.id}:${el.name}`,
     record: el.form?.dataset.draft + el.name,
   })[el.form?.id];
 export const dropDrafts = (prefix) => {

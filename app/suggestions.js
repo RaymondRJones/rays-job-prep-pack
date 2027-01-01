@@ -1,5 +1,5 @@
 // Deciding on what the AI suggests: new wording, and roles it found.
-import { day } from "./data.js";
+import { day, version } from "./data.js";
 import {
   duplicateOf,
   findPassage,
@@ -15,7 +15,7 @@ import { modal, problem, toast } from "./messages.js";
 import { commit, go, render, undoable } from "./shell.js";
 import { data, drafts, reviewing, save, session, set } from "./state.js";
 
-export function createSuggestions({ product }) {
+export function createSuggestions({ apply, product }) {
   // Save openings the search found, as roles to decide on.
   function saveRoles(i, n) {
     const store = data,
@@ -82,11 +82,24 @@ export function createSuggestions({ product }) {
       el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }
+  // Where the reviewed resume is kept: [object, field, its unsaved copies].
+  function home(s) {
+    const x = version(data, s.resume),
+      checking = (drafts()["version:0"] ?? "") === (s.resume ?? "");
+    return [
+      ...(x ? [x, "text"] : [data, "resume"]),
+      [
+        x ? `resume:${x.id}:text` : "profile:resume",
+        ...(checking ? ["tool:0"] : []),
+      ],
+    ];
+  }
   // The saved resume with every change that needs nothing from the user.
   function acceptAll() {
     const store = data,
       s = session,
-      before = store.resume,
+      [place, field, copies] = home(s),
+      before = place[field],
       decided = s.decisions,
       kept = { ...drafts() };
     const base = product.baseText(s, suggestions(s));
@@ -98,9 +111,8 @@ export function createSuggestions({ product }) {
         x.message === Math.max(...suggestions(s).map((x) => x.message)),
     );
     const { text, used } = suggested(base, list);
-    store.resume = text;
-    delete drafts()["profile:resume"];
-    delete drafts()["tool:0"];
+    place[field] = text;
+    for (const name of copies) delete drafts()[name];
     s.decisions = { ...decided };
     for (const x of used) s.decisions[x.key] = "accepted";
     commit();
@@ -109,10 +121,10 @@ export function createSuggestions({ product }) {
         ? "1 change accepted"
         : used.length + " changes accepted",
       undoable(() => {
-        if (store.resume !== text)
+        if (place[field] !== text)
           return problem("Your resume changed since, so it was left as it is.");
-        store.resume = before;
-        for (const name of ["profile:resume", "tool:0"])
+        place[field] = before;
+        for (const name of copies)
           if (kept[name] !== undefined) store.drafts[name] ??= kept[name];
         if (decided) s.decisions = decided;
         else delete s.decisions;
@@ -135,15 +147,12 @@ export function createSuggestions({ product }) {
   // Put a suggestion into the saved resume or LinkedIn text.
   function accept(x, text) {
     const linkedin = session.index === 1,
-      name = linkedin ? "profile" : "resume",
-      store = data,
-      kept = drafts();
+      kept = drafts(),
+      [store, name, unsaved] = linkedin
+        ? [data, "profile", ["profile:profile", "tool:1"]]
+        : home(session);
     // Unsaved copies get the same edit, or they would bring the old text back.
-    const copies = [
-      [store, name],
-      [kept, "profile:" + name],
-      [kept, "tool:" + session.index],
-    ];
+    const copies = [[store, name], ...unsaved.map((key) => [kept, key])];
     const before = copies.map(([from, key]) => from[key]),
       was = findPassage(store[name], x.before, !linkedin)?.now ?? x.before;
     const swap = (from) => {
@@ -161,7 +170,9 @@ export function createSuggestions({ product }) {
     rewritten.delete(x.after);
     commit();
     toast(
-      (linkedin ? "LinkedIn text" : "Resume") + " updated in your profile",
+      store === data
+        ? (linkedin ? "LinkedIn text" : "Resume") + " updated in your profile"
+        : store.name + " updated",
       undoable(() => {
         // Later typing stays, also in a copy started since. Only the passage
         // goes back.
@@ -240,6 +251,12 @@ export function createSuggestions({ product }) {
     },
     "save-role"(k, id) {
       saveRoles(Number(k), Number(id));
+    },
+    "role-apply"(k, id) {
+      const x = openings(session, Number(k))[id];
+      if (!duplicateOf({ ...x, id: "" }, data.jobs))
+        saveRoles(Number(k), Number(id));
+      apply([duplicateOf({ ...x, id: "" }, data.jobs).id]);
     },
     "save-roles"(k) {
       saveRoles(Number(k));

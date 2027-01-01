@@ -2,7 +2,17 @@
 import version from "./vendor/version.js";
 import { example } from "./data.js";
 import { on } from "./actions.js";
-import { $, btn, dialog, esc, icon, land, main, shortcut } from "./dom.js";
+import {
+  $,
+  btn,
+  dialog,
+  esc,
+  icon,
+  land,
+  lock,
+  main,
+  shortcut,
+} from "./dom.js";
 import { listFilter, listSort, reset } from "./filters.js";
 import { forget, hide } from "./messages.js";
 import {
@@ -60,6 +70,7 @@ export function sidebar() {
     <nav aria-label="Main">${nav.map(([name, i], j) => (j === 4 ? "<small>Prepare</small>" : "") + `<button type="button" class="${page === name ? "active" : ""}" data-do="nav:${name}">${icon(i)}${name}${name === "History" ? mark : ""}</button>`).join("")}</nav>
  <div class="spacer"></div>${demo() || (unused && page !== "Overview") ? btn("demo", demo() ? "Exit sample data" : "Try sample data", demo() ? "log-out" : "panels-top-left") : ""}
  ${btn("backup", "Local data", "database")}
+ ${lock()}
  <button type="button" data-do="config" class="model">${icon("cpu")}<span>AI agent<b>${esc(agentName(state.config) + (state.config.provider && !state.config.model ? " · Choose a model" : ""))}</b></span>${icon("chevrons-up-down", 14)}</button>`;
   $("aside .active")?.setAttribute("aria-current", "page");
   if (focused) $(`aside [data-do="${focused}"]`)?.focus();
@@ -78,7 +89,9 @@ export function hold(root) {
     : name
       ? `[data-${name}="${CSS.escape(el.dataset[name])}"]`
       : el.name && `[name="${el.name}"]`;
-  const caret = el.id === "search" && el.selectionStart;
+  // An answer can arrive while someone is still typing the next message.
+  const caret =
+    (el.id === "search" || el.form?.id === "reply") && el.selectionStart;
   return () => {
     const next = (at && root.querySelector(area + at)) || main;
     next.focus({ preventScroll: true });

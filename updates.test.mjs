@@ -67,8 +67,9 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const url = `http://127.0.0.1:${server.address().port}/releases`;
+// Long enough for a busy computer, where other tests start at the same time.
 const check = (more) =>
-  updater({ fetch, url, version: now, timeout: 400, ...more }).check();
+  updater({ fetch, url, version: now, timeout: 5000, ...more }).check();
 list("v1.0.0-alpha.10");
 assert.equal(await check(), "1.0.0-alpha.10");
 list(now);

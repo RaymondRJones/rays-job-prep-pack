@@ -30,12 +30,104 @@ const parse = (text) => {
   }
 };
 const lines = (text) => text.split("\n").map(parse).filter(Boolean);
+// Output arrives in pieces. Calls back with each whole line.
+function eachLine(show) {
+  let partial = "";
+  return (chunk) => {
+    const whole = (partial + chunk).split("\n");
+    partial = whole.pop().slice(-8000000);
+    for (const line of whole) show(line);
+  };
+}
+// Tokens used, and what Claude estimates they cost at API prices.
+const count = (input, output, cost) => {
+  const [a, b, c] = [input, output, cost].map((v) => (v > 0 ? Number(v) : 0));
+  return a + b ? { input: a, output: b, cost: c } : undefined;
+};
+const sum = (list, ...names) =>
+  list.reduce((n, x) => n + names.reduce((m, k) => m + (+x?.[k] || 0), 0), 0);
+// Claude counts from the start of its process, over every model it used.
+function claudeUsage(e) {
+  const models = Object.values(e?.modelUsage ?? {});
+  return models.length
+    ? count(
+        sum(
+          models,
+          ...[
+            "inputTokens",
+            "cacheReadInputTokens",
+            "cacheCreationInputTokens",
+          ],
+        ),
+        sum(models, "outputTokens"),
+        sum(models, "costUSD"),
+      )
+    : count(
+        sum(
+          [e?.usage],
+          ...["input_tokens", "cache_read_input_tokens"],
+          "cache_creation_input_tokens",
+        ),
+        sum([e?.usage], "output_tokens"),
+        e?.total_cost_usd,
+      );
+}
+// Whether an agent failed because of its plan's limit, and when that resets.
+// Claude says so in an event. Codex writes its own local time in the message.
+function limitOf(message, events = []) {
+  const info = events.findLast(
+    (e) => e.rate_limit_info?.status === "rejected",
+  )?.rate_limit_info;
+  const reached =
+    /\b(usage|session|weekly|rate|request) limit|hit your .{0,40}limit|limit reached|\bquota\b|resource_exhausted|too many requests|\b429\b|overloaded|at capacity/i;
+  if (!info && !reached.test(message)) return undefined;
+  const [, date, time] =
+    /try again at (?:(\w{3} \d{1,2})\w\w, (?=\d{4}))?((?:\d{4} )?\d{1,2}:\d\d [AP]M)/i.exec(
+      message,
+    ) ?? [];
+  const at =
+    info?.resetsAt * 1000 ||
+    (time &&
+      // The seconds are left out, so wait for the next minute.
+      60000 +
+        Date.parse(
+          date ? `${date}, ${time}` : new Date().toDateString() + " " + time,
+        ));
+  return { resets: at > Date.now() ? at : 0 };
+}
 // The CLIs attach local files for "@path" before the model runs, even with tools
 // off, so send a lookalike character and swap it back in the reply.
 const disarm = (text) => text.replaceAll("@", "\uff20");
 const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
 // Web search is only on for tools that send no resume, contacts or profile.
+// Used when nobody chose a Claude model. Every paid plan includes Opus.
+const claudeModel = "claude-opus-5-6";
+// What Claude Code may use when a plan does not include the chosen model. It
+// never falls back to Fable, which costs extra on some plans.
+const claudeArgs = (model) => [
+  ...["--model", model],
+  "--fallback-model",
+  [claudeModel, "claude-sonnet-5-6", "claude-haiku-5-5"]
+    .filter((id) => id !== model)
+    .join(","),
+];
+// The model that answered instead, when the chosen one was not available.
+const replaced = (events) => {
+  const id = events.findLast(
+    (e) => e.type === "system" && e.subtype === "model_fallback",
+  )?.fallback_model;
+  return /^claude-[\w-]{1,80}$/.test(id) ? id : undefined;
+};
+// Puts the newest model of an agent's strongest family first.
+function strongest(models, family) {
+  const version = ({ id }) => family.exec(id)?.[1].split(".").map(Number);
+  const [best] = models.filter(version).sort((a, b) => {
+    const [x, y] = [version(a), version(b)];
+    return y[0] - x[0] || (y[1] ?? 0) - (x[1] ?? 0);
+  });
+  return best ? [best, ...models.filter((m) => m !== best)] : models;
+}
 const providers = {
   "Claude Code": {
     bin: "claude",
@@ -50,11 +142,16 @@ const providers = {
       "--safe-mode",
       ...["--strict-mcp-config", "--no-session-persistence"],
       ...["--system-prompt-file", "system.md"],
-      ...(model ? ["--model", model] : []),
+      ...(model ? claudeArgs(model) : []),
     ],
     answer: ({ out }) => {
-      const r = lines(out).findLast((e) => e.type === "result");
-      return r?.is_error ? { error: r.result } : { text: r?.result };
+      const events = lines(out),
+        r = events.findLast((e) => e.type === "result");
+      return {
+        ...(r?.is_error ? { error: r.result } : { text: r?.result }),
+        usage: claudeUsage(r),
+        model: replaced(events),
+      };
     },
     progress: (e, now) => {
       const { type, content_block: block, delta } = e.event ?? {},
@@ -79,12 +176,24 @@ const providers = {
     },
     signedIn: async (file) =>
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
-    // The first model is the suggested one. Every plan includes Sonnet.
-    models: async () =>
-      ["Sonnet", "Opus", "Haiku", "Fable"].map((name) => ({
-        id: name.toLowerCase(),
-        name: name + " (latest)",
-      })),
+    // The first model is the one to start with. Exact versions, so people know
+    // which one runs. Claude Code cannot list them, so update these when new
+    // ones come out.
+    models: async (file) => {
+      const fable = { id: "claude-fable-5-2", name: "Claude Fable 5.2" },
+        others = [
+          { id: claudeModel, name: "Claude Opus 5.6" },
+          { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+          { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+        ];
+      const plan = parse((await run(file, ["auth", "status"])).out);
+      // Fable is the strongest, but only these plans include it. On others
+      // Claude Code bills it as extra usage without asking.
+      // https://support.claude.com/en/articles/15424964
+      return /^(max|ultra)$/i.test(plan?.subscriptionType)
+        ? [fable, ...others]
+        : [...others, { ...fable, name: fable.name + ", may cost extra" }];
+    },
   },
   Codex: {
     bin: "codex",
@@ -109,9 +218,12 @@ const providers = {
     answer: ({ out }) => {
       const events = lines(out);
       const failed = events.find((e) => e.type === "turn.failed");
+      const used = events.findLast((e) => e.type === "turn.completed")?.usage;
+      const usage = count(used?.input_tokens, used?.output_tokens);
       return failed
         ? { error: failed.error?.message }
         : {
+            usage,
             text: events
               .filter((e) => e.item?.type === "agent_message" && e.item.text)
               .at(-1)?.item.text,
@@ -131,10 +243,13 @@ const providers = {
     },
     signedIn: async (file) => (await run(file, ["login", "status"])).code === 0,
     models: async (file) =>
-      parse((await run(file, ["debug", "models"])).out)
-        ?.models.filter((m) => m.visibility === "list")
-        .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
-        .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
+      strongest(
+        parse((await run(file, ["debug", "models"])).out)
+          .models.filter((m) => m.visibility === "list")
+          .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+          .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
+        /^gpt-(\d+(?:\.\d+)?)-astra$/,
+      ),
   },
   Gemini: {
     bin: "gemini",
@@ -148,7 +263,11 @@ const providers = {
     ],
     answer: ({ out, err }) => {
       const r = parse(out) || parse(err);
-      return r?.error ? { error: r.error.message } : { text: r?.response };
+      const used = Object.values(r?.stats?.models ?? {}).map((m) => m.tokens);
+      return {
+        ...(r?.error ? { error: r.error.message } : { text: r?.response }),
+        usage: count(sum(used, "prompt"), sum(used, "candidates", "thoughts")),
+      };
     },
     // Gemini CLI has no status command, so look for a configured auth method.
     signedIn: async () => {
@@ -162,8 +281,11 @@ const providers = {
       }
     },
     models: async (file) =>
-      parse((await run(file, ["models", "list", "-o", "json"])).out)?.map(
-        (m) => ({ id: m.id, name: m.id }),
+      strongest(
+        parse((await run(file, ["models", "list", "-o", "json"])).out).map(
+          (m) => ({ id: m.id, name: m.id }),
+        ),
+        /^gemini-(\d+(?:\.\d+)?)-neon$/,
       ),
   },
 };
@@ -238,6 +360,50 @@ function environment(file) {
     Object.entries(process.env).filter(([k]) => keys.has(k.toUpperCase())),
   );
 }
+// Starts a command-line tool, and returns how to stop it with its helpers.
+function launch(file, args, cwd) {
+  const shim = file.endsWith(".cmd");
+  const options = {
+    cwd,
+    env: environment(file),
+    windowsHide: true,
+    detached: !windows,
+  };
+  // Only fixed flags and validated model IDs go through npm's Windows shim.
+  // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
+  if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
+    throw Error("Invalid CLI path or flags.");
+  const child = shim
+    ? spawn(
+        path.join(process.env.SystemRoot, "System32", "cmd.exe"),
+        [
+          "/d",
+          "/v:off",
+          "/s",
+          "/c",
+          '"' + [file, ...args].map((a) => '"' + a + '"').join(" ") + '"',
+        ],
+        { ...options, windowsVerbatimArguments: true },
+      )
+    : spawn(file, args, options);
+  // The CLIs start helper processes, so stop the whole tree.
+  const stop = () => {
+    if (!windows) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      return;
+    }
+    spawn(
+      process.env.SystemRoot + "\\System32\\taskkill.exe",
+      ["/pid", String(child.pid), "/T", "/F"],
+      { windowsHide: true },
+    ).on("error", () => child.kill());
+  };
+  return { child, stop };
+}
 function run(
   file,
   args,
@@ -250,52 +416,14 @@ function run(
   } = {},
 ) {
   return new Promise((resolve, reject) => {
-    const shim = file.endsWith(".cmd");
-    const options = {
-      cwd,
-      env: environment(file),
-      windowsHide: true,
-      detached: !windows,
-    };
-    // Only fixed flags and validated model IDs go through npm's Windows shim.
-    // Pass user content exclusively on stdin. Disable cmd AutoRun and expansion.
-    if (shim && [file, ...args].some((a) => /["%\r\n]/.test(a)))
-      throw Error("Invalid CLI path or flags.");
-    const child = shim
-      ? spawn(
-          path.join(process.env.SystemRoot, "System32", "cmd.exe"),
-          [
-            "/d",
-            "/v:off",
-            "/s",
-            "/c",
-            '"' + [file, ...args].map((a) => '"' + a + '"').join(" ") + '"',
-          ],
-          { ...options, windowsVerbatimArguments: true },
-        )
-      : spawn(file, args, options);
+    const { child, stop: kill } = launch(file, args, cwd);
     let out = "",
       err = "",
       reason;
-    // The CLIs start helper processes, so stop the whole tree.
     const stop = (why) => {
       if (reason) return;
       reason = why;
-      if (!windows) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-        return;
-      }
-      spawn(
-        process.env.SystemRoot + "\\System32\\taskkill.exe",
-        ["/pid", String(child.pid), "/T", "/F"],
-        {
-          windowsHide: true,
-        },
-      ).on("error", () => child.kill());
+      kill();
     };
     const abort = () => stop("Stopped");
     const timer = setTimeout(
@@ -303,8 +431,8 @@ function run(
       timeout,
     );
     signal?.addEventListener("abort", abort);
-    let received = 0,
-      partial = "";
+    let received = 0;
+    const show = online && eachLine(online);
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8").on("data", (chunk) => {
         if (reason) return;
@@ -315,10 +443,7 @@ function run(
           );
         if (stream === child.stdout) out += chunk;
         else err += chunk;
-        if (!online || stream !== child.stdout) return;
-        const whole = (partial + chunk).split("\n");
-        partial = whole.pop();
-        for (const line of whole) online(line);
+        if (stream === child.stdout) show?.(chunk);
       });
     }
     child.stdin.on("error", () => {});
@@ -330,6 +455,109 @@ function run(
       else resolve({ code, out, err });
     });
     child.stdin.end(input);
+  });
+}
+// What is left of a plan. The agent asks its own provider, with its own
+// sign-in, and no model runs, so this uses none of the plan.
+const claudeLimits = (r) => {
+  const all = r?.rate_limits;
+  const list = all?.limits ?? [
+    { ...all?.five_hour, kind: "session" },
+    { ...all?.seven_day, kind: "weekly_all" },
+  ];
+  return list.map((x) => ({
+    week: x.kind !== "session",
+    // Some models have a weekly limit of their own.
+    model: x.scope?.model?.display_name ?? "",
+    used: x.percent ?? x.utilization,
+    resets: Date.parse(x.resets_at),
+  }));
+};
+const codexLimits = (r) =>
+  [r?.rateLimits?.primary, r?.rateLimits?.secondary]
+    .filter(Boolean)
+    .map((x) => ({
+      week: x.windowDurationMins > 1440,
+      model: "",
+      used: x.usedPercent,
+      resets: x.resetsAt * 1000,
+    }));
+const plans = {
+  "Claude Code": {
+    args: [
+      ...["-p", "--input-format", "stream-json"],
+      ...["--output-format", "stream-json", "--verbose", "--tools", ""],
+      ...["--safe-mode", "--strict-mcp-config", "--no-session-persistence"],
+    ],
+    first: {
+      type: "control_request",
+      request_id: "usage",
+      request: { subtype: "get_usage" },
+    },
+    next: (e) =>
+      e.type === "control_response" && {
+        done: claudeLimits(e.response?.response),
+      },
+  },
+  Codex: {
+    args: ["app-server"],
+    first: {
+      id: 1,
+      method: "initialize",
+      params: { clientInfo: { name: "rayjobprep", version: "1" } },
+    },
+    next: (e) =>
+      e.id === 1
+        ? {
+            say: [
+              { method: "initialized" },
+              { id: 2, method: "account/rateLimits/read" },
+            ],
+          }
+        : e.id === 2 && { done: codexLimits(e.result) },
+  },
+};
+// Null when the agent does not say, such as with an API key or an old version.
+function planLeft(name) {
+  const plan = Object.hasOwn(plans, name) && plans[name],
+    file = plan && find(providers[name].bin);
+  if (!file) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const { child, stop } = launch(file, plan.args, path.dirname(file));
+    const finish = (list) => {
+      clearTimeout(timer);
+      stop();
+      const good = list?.filter((x) => Number.isFinite(x.used)) ?? [];
+      resolve(
+        good.length
+          ? good.slice(0, 8).map((x) => ({
+              week: x.week,
+              model: String(x.model).slice(0, 40),
+              left: Math.min(100, Math.max(0, 100 - Math.round(x.used))),
+              resets: x.resets > 0 ? x.resets : 0,
+            }))
+          : null,
+      );
+    };
+    const timer = setTimeout(finish, 15000);
+    const say = (v) => child.stdin.write(JSON.stringify(v) + "\n");
+    child.stdin.on("error", () => {});
+    child.stderr.resume();
+    child.on("error", () => finish());
+    child.on("close", () => finish());
+    child.stdout.setEncoding("utf8").on(
+      "data",
+      eachLine((line) => {
+        try {
+          const step = plan.next(parse(line) ?? {});
+          step?.say?.forEach(say);
+          if (step?.done) finish(step.done);
+        } catch {
+          finish();
+        }
+      }),
+    );
+    say(plan.first);
   });
 }
 const status = () =>
@@ -448,12 +676,14 @@ async function ask(config, messages, cwd, signal, web = false, send) {
     cleanup?.();
   });
   const answer = p.answer(result);
-  if (answer.text?.trim()) return rearm(answer.text);
-  throw Error(
+  const { usage, model } = answer;
+  if (answer.text?.trim()) return { text: rearm(answer.text), usage, model };
+  const message =
     answer.error ||
-      result.err.match(/^.*error.*$/im)?.[0].trim() ||
-      config.provider + " returned no answer.",
-  );
+    result.err.match(/^.*error.*$/im)?.[0].trim() ||
+    config.provider + " returned no answer.";
+  const limit = limitOf(message, lines(result.out));
+  throw Object.assign(Error(message), { usage, limit });
 }
 // Gemini names local project caches after the working directory. Only remove
 // fresh, app-namespaced entries. Do not follow junctions or touch prior data.
@@ -476,4 +706,19 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask, find, run, lines };
+module.exports = {
+  claudeArgs,
+  claudeModel,
+  status,
+  ask,
+  environment,
+  launch,
+  find,
+  run,
+  lines,
+  parse,
+  eachLine,
+  claudeUsage,
+  limitOf,
+  planLeft,
+};

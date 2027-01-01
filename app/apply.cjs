@@ -216,6 +216,7 @@ function applier(dir, findChrome) {
     return fields;
   }
   const visible = (fields) => fields.map(({ frame, ...f }) => f);
+  const locked = (fields) => fields.some((f) => f.type === "password");
   async function autofill() {
     const panel = page.locator(".simplify-jobs-shadow-root");
     const button = panel
@@ -246,12 +247,16 @@ function applier(dir, findChrome) {
   }
   async function result(extra = {}) {
     const fields = await scan();
-    if (fields.some((f) => f.type === "password"))
-      return { ...extra, blocked: "signin" };
+    if (locked(fields)) return { ...extra, blocked: "signin" };
     if (!fields.length) return { ...extra, blocked: "noform" };
     return { ...extra, fields: visible(await readOptions(fields)) };
   }
   async function start(url) {
+    // If this page does not open, the last employer's must not be used instead.
+    page = null;
+    // Simplify forbids automated access to its own pages.
+    if (/(^|\.)simplify\.jobs$/i.test(new URL(url).hostname))
+      throw Error("Open this Simplify page in your everyday Chrome instead.");
     await open(url);
     let fields = [];
     for (let i = 0; i < 6 && !fields.length; i++) {
@@ -324,8 +329,10 @@ function applier(dir, findChrome) {
       f.value.replace(/\D/g, "").endsWith(value.replace(/\D/g, "").slice(-10)));
   async function fill(answers, files, submit) {
     const before = await scan();
+    if (locked(before)) return { blocked: "signin" };
     // Some lists show a short form of the exact option that was picked.
-    const picked = new Set();
+    const picked = new Set(),
+      refused = new Set();
     for (const f of before) {
       try {
         if (f.type === "file" && files[f.key])
@@ -344,14 +351,25 @@ function applier(dir, findChrome) {
         }
       } catch {
         // The check below reports anything that did not stick.
+        if (f.type === "file") refused.add(f.key);
       }
     }
     await pause(1200);
-    const after = await scan();
+    let after = await scan();
+    // Some sites clear the box while they upload, then show the file's name.
+    const lost = (f) =>
+      f.type === "file" && files[f.key] && (refused.has(f.key) || !f.value);
+    for (let i = 0; i < 8 && !refused.size && after.some(lost); i++) {
+      await pause(1000);
+      after = await scan();
+    }
+    // An answer can reveal an account form. Passwords are typed in Chrome only.
+    if (locked(after)) return { blocked: "signin" };
     const problems = after
       .filter(
         (f) =>
           (f.required && !f.value) ||
+          lost(f) ||
           (f.type !== "file" &&
             Object.hasOwn(answers, f.key) &&
             !(picked.has(f.key) && f.value) &&
@@ -410,29 +428,43 @@ function applier(dir, findChrome) {
         ),
       ).then((all) => all.join("\n"));
     const already = confirmed.test(await text());
-    await button.click();
-    for (let i = 0; i < 25; i++) {
-      await pause(1000);
-      // Leave human checks to the person applying.
-      if (
-        await page
-          .locator(
-            'iframe[src*="recaptcha"][src*="bframe"]:visible,iframe[src*="hcaptcha"][src*="challenge"]:visible',
-          )
-          .count()
-      )
-        return { blocked: "captcha" };
-      if (!already && confirmed.test(await text())) return { submitted: true };
+    try {
+      await button.click();
+      for (let i = 0; i < 25; i++) {
+        await pause(1000);
+        // Leave human checks to the person applying.
+        if (
+          await page
+            .locator(
+              'iframe[src*="recaptcha"][src*="bframe"]:visible,iframe[src*="hcaptcha"][src*="challenge"]:visible',
+            )
+            .count()
+        )
+          return { blocked: "captcha" };
+        if (!already && confirmed.test(await text()))
+          return { submitted: true };
+      }
+    } catch {
+      // A slow site or a closed tab. The employer may have it all the same.
     }
     return { blocked: "unconfirmed" };
   }
-  // One step at a time, so a double click cannot submit twice.
-  let busy = false;
+  // One step at a time, so a double click cannot submit twice. A skipped role
+  // can still be busy, so the next one waits for it, and only the newest starts.
+  let busy = null,
+    newest = 0;
   const step =
-    (fn) =>
+    (fn, waits) =>
     async (...args) => {
-      if (busy) return { error: "An application is already in progress." };
-      busy = true;
+      if (busy && !waits)
+        return { error: "An application is already in progress." };
+      if (waits) {
+        const turn = ++newest;
+        while (busy) await busy;
+        if (turn !== newest) return { error: "Another role was started." };
+      }
+      let done;
+      busy = new Promise((resolve) => (done = resolve));
       try {
         return await fn(...args);
       } catch (e) {
@@ -442,7 +474,8 @@ function applier(dir, findChrome) {
             : e.message.split("\n")[0].slice(0, 300),
         };
       } finally {
-        busy = false;
+        busy = null;
+        done();
       }
     };
   return {
@@ -452,7 +485,7 @@ function applier(dir, findChrome) {
       if (!installed()) await open(store);
       return {};
     }),
-    start: step(start),
+    start: step(start, true),
     resume: step(resume),
     fill: step(fill),
     close: () => context?.close().catch(() => {}),

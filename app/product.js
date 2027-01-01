@@ -15,6 +15,7 @@ import {
   openSuggestions,
   priorities,
   openings,
+  posted,
   quiet,
   reached,
   roleMatch,
@@ -26,6 +27,7 @@ import {
   unsent,
 } from "./records.js";
 
+import { version } from "./data.js";
 import { readable } from "./resume.js";
 import { stale } from "./research.js";
 
@@ -147,6 +149,7 @@ export function createViews(ui) {
             ["Location", x.location],
             ["Pay", x.pay],
             ["Applied through", applied(x) && (x.via || "Not recorded")],
+            ["Resume", version(data, x.resume)?.name],
           ]
         : [...relation(x), ["Contact", url ? "" : x.channel]]
     ).filter(([, v]) => v);
@@ -179,7 +182,10 @@ export function createViews(ui) {
               match(x) ? "Run again" : "Compare",
               "",
               "link",
-            ),
+            ) +
+              (version(data, x.resume)
+                ? btn("version:" + x.resume, "Resume version", "", "link")
+                : btn("version-for:" + x.id, "Make a version", "", "link")),
           ) +
           block(
             "Company research",
@@ -198,6 +204,7 @@ export function createViews(ui) {
             btn("write:" + x.id, "Draft with AI", "", "link"),
           )
     }
+    ${jobs ? block("What you sent", ui.sent.summary(x), ui.sent.button(x)) : ""}
     ${block(jobs ? "Job description and notes" : "Notes", x.notes ? `<div class="notes">${esc(x.notes)}</div>` : "")}
     ${jobs ? block("Contacts", people.map((p) => recordRow("people", p)).join("") || "<p>Nobody linked to this role yet.</p>", btn("contact:" + x.id, "Add contact", "", "link")) : block("Application", job ? recordRow("jobs", job) : "")}
     ${block(
@@ -276,7 +283,7 @@ export function createViews(ui) {
     if (!all.length) return "";
     const count = (state) => all.filter((x) => x.state === state).length;
     const source = s.index ? "LinkedIn profile" : "resume";
-    const text = ui.data()[s.index ? "profile" : "resume"];
+    const text = s.index ? ui.data().profile : reviewed(s);
     const open = all.filter((x) => x.state === "open"),
       ready = open.filter(
         (x) => !gap.test(x.after) && findPassage(text, x.before, true),
@@ -311,12 +318,16 @@ export function createViews(ui) {
       `<p>${show === "open" ? "Everything here has been reviewed." : "None yet."}</p>`
     }</section>${sheet ? "</div>" : ""}`;
   }
+  // The version that was reviewed. A deleted one has no text left to change.
+  const reviewed = (s) =>
+    s.resume ? (version(ui.data(), s.resume)?.text ?? "") : ui.data().resume;
   // The saved resume, or the reviewed text when that was never saved.
   function baseText(s, all) {
-    const { resume } = ui.data();
-    return all.some(
-      (x) => x.state === "accepted" || findPassage(resume, x.before, true),
-    )
+    const resume = reviewed(s);
+    return resume &&
+      all.some(
+        (x) => x.state === "accepted" || findPassage(resume, x.before, true),
+      )
       ? resume
       : JSON.parse(s.messages[1].content).input;
   }
@@ -333,22 +344,27 @@ export function createViews(ui) {
       .join(
         "",
       )}</div>${ready.length ? btn("acceptAll", `Accept ${ready.length === 1 ? "1 ready change" : ready.length + " ready changes"}`, "check") : ""}${btn("copySuggested", "Copy new text", "copy", "link")}</div>
-    <div class="desk" data-sheet="${i}">${paper(baseText(s, all), marks(s, i, changed))}</div>
+    <div class="desk" ${s.resume ? "" : `data-sheet="${i}"`}>${paper(baseText(s, all), marks(s, i, changed))}</div>
     <p class="hint">${changed ? "Green is new wording. Everything else is your own." + (fills ? ` ${plural(fills, "change needs", "changes need")} a fact from you, marked in [brackets].` : "") : "Numbers show what to fix first. Red is weakest, green is strong already. Select a mark to see the suggestion."}</p></div>`;
   }
   // Openings from a web search. Nothing is saved until someone picks it.
   function roles(s, i) {
-    const list = openings(s, i).map((x, n) => ({
+    const all = openings(s, i).map((x, n) => ({
       ...x,
       n,
       have: ui.known(x),
+      seen: x.channel ? ui.look(x.channel) : { open: null },
     }));
-    if (!list.length) return "";
+    if (!all.length) return "";
+    const list = all.filter((x) => x.seen.open !== false),
+      closed = all.length - list.length;
+    if (!list.length)
+      return `<section class="review"><h2>All ${closed} are already closed</h2><p>The AI found old postings. Apply lists jobs that are open right now.</p>${btn("nav:Apply", "See open jobs", "rocket", "primary")}</section>`;
     const fresh = list.filter((x) => !x.have);
-    return `<section class="review" aria-label="Roles found"><div class="row"><h2>${plural(list.length, "role")} found</h2>${fresh.length > 1 ? btn("save-roles:" + i, `Save all ${fresh.length}`, "plus") : ""}</div><p class="hint">AI found these on the web. Open a posting to check it is real and still open before you save it.</p>${list
+    return `<section class="review" aria-label="Roles found"><div class="row"><h2>${plural(list.length, "role")} found</h2>${fresh.length > 1 ? btn("save-roles:" + i, `Save all ${fresh.length}`, "plus") : ""}</div><p class="hint">${list.some((x) => x.seen === "checking") ? "Checking which ones are still open…" : closed ? `${plural(closed, "closed job was", "closed jobs were")} left out.` : ""}</p>${list
       .map(
         (x) =>
-          `<div class="suggestion"><div class="found"><div><b>${esc(x.name)}</b><p>${esc([x.company, place(x), x.posted && "Posted " + x.posted].filter(Boolean).join(" · "))}</p></div><div class="quick">${x.channel ? btn(`role-link:${i}:${x.n}`, "Open posting", "external-link") : ""}${x.have ? btn("show:jobs:" + x.have.id, x.have.status, "check", "link") : btn(`save-role:${i}:${x.n}`, "Save", "plus")}</div></div>${x.channel ? `<small>${esc(new URL(x.channel).hostname.replace(/^www\./, ""))}</small>` : "<small>No link given</small>"}${x.why ? `<p>${esc(x.why)}</p>` : ""}</div>`,
+          `<div class="suggestion"><div class="found"><div><b>${esc(x.name)}</b><p>${esc([x.company, place(x), x.seen.posted ? "Posted " + posted(x.seen.posted) : x.posted && "Posted " + x.posted].filter(Boolean).join(" · "))}</p></div><div class="quick">${x.channel ? btn(`role-link:${i}:${x.n}`, "Open posting", "external-link") : ""}${x.have ? btn("show:jobs:" + x.have.id, x.have.status, "check", "link") : btn(`save-role:${i}:${x.n}`, "Save", "plus")}${x.channel && (!x.have || x.have.status === "Saved") ? btn(`role-apply:${i}:${x.n}`, "Apply", "rocket", "primary") : ""}</div></div>${x.channel ? `<small>${esc(new URL(x.channel).hostname.replace(/^www\./, ""))}${x.seen.open ? " · Open now" : x.seen === "checking" ? "" : " · May be closed"}</small>` : "<small>No link given</small>"}${x.why ? `<p>${esc(x.why)}</p>` : ""}</div>`,
       )
       .join("")}</section>`;
   }

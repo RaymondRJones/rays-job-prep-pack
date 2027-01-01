@@ -1,20 +1,20 @@
 # Product patterns and ideas
 
-Every pattern from the product brief, and what was decided. RayJobPrep is a local desktop app with no server, job feed or contact database, so anything that needs one is listed at the end and is not hinted at in the interface.
+Every pattern from the product brief, and what was decided. RayJobPrep is a local desktop app with no server or contact database. Updated January 1, 2027. Gaps against T3 Code are in [docs/T3_CODE_GAPS.md](docs/T3_CODE_GAPS.md).
 
-**Built** is new on this branch. **Already there** came from the UI/UX branch.
+**Built** came with the product brief. **Already there** is older.
 
 ## Overview
 
-| Pattern                          | Decision                                                                                              |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Next actions, overdue follow-ups | Built. Up next mixes due steps, unsent drafts and "Did you submit?" questions                         |
-| Jobs awaiting review             | Built. Saved roles to decide on                                                                       |
-| Applications awaiting approval   | Built as "Did you submit?". The app never submits, so there is nothing else to approve                |
-| Upcoming interviews              | Partly. An interview appears when its next step has a date. There is no separate interview time field |
-| Recent AI activity               | Built                                                                                                 |
-| Conversion rates                 | Built. Percentages start at 10 applications, before that you see counts                               |
-| Resume improvement opportunities | Built. Open high-priority suggestions are listed under Holding you back                               |
+| Pattern                          | Decision                                                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Next actions, overdue follow-ups | Built. Up next mixes due steps, unsent drafts and "Did you submit?" questions                                          |
+| Jobs awaiting review             | Built. Saved roles to decide on                                                                                        |
+| Applications awaiting approval   | Built. Every answer is reviewed before a form is sent. When a page does not confirm it, the app asks "Did you submit?" |
+| Upcoming interviews              | Partly. An interview appears when its next step has a date. There is no separate interview time field                  |
+| Recent AI activity               | Built                                                                                                                  |
+| Conversion rates                 | Built. Percentages start at 10 applications, before that you see counts                                                |
+| Resume improvement opportunities | Built. Open high-priority suggestions are listed under Holding you back                                                |
 
 ## Applications and job review
 
@@ -68,22 +68,27 @@ No server is involved. Both stop when RayJobPrep is closed.
 - Due next steps are checked every minute and announced once a day.
 - Role matches for up to 25 roles run one after another.
 
-Small next steps that also need no backend: run resume checks for several roles the same way, suggest follow-ups for quiet applications each morning, and export a follow-up as a calendar file.
+Small next steps that also need no backend: run resume checks for several roles the same way and export a follow-up as a calendar file.
 
 ## Later, needs a backend or new access
 
-| Idea                              | What it needs                                                         |
-| --------------------------------- | --------------------------------------------------------------------- |
-| Automatic job discovery           | A licensed job source. **Find roles** searches the web when asked     |
-| Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary |
-| Contact lookup                    | A contact data provider, with consent and cost questions              |
-| Sending messages                  | Email sign-in and an approval step for each message                   |
-| Detecting submissions and replies | A browser extension or mailbox access                                 |
-| Calendar and interview times      | Calendar sign-in, or an interview time field with file export         |
-| Reminders while the app is closed | A start-with-Windows option, or a server                              |
-| AI work while the app is closed   | A server with its own AI access, or a system service                  |
-| Resume versions per application   | File storage in the workspace and a new backup format                 |
-| Reusable application answers      | A new encrypted section. Most employer forms ask the same questions   |
+| Idea                              | What it needs                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary          |
+| Contact lookup                    | A contact data provider, with consent and cost questions                       |
+| Sending messages                  | Email sign-in and an approval step for each message                            |
+| Detecting replies                 | Mailbox access. Submissions through Claude are already confirmed from the page |
+| Calendar and interview times      | Calendar sign-in, or an interview time field with file export                  |
+| Reminders while the app is closed | A start-with-Windows option, or a server                                       |
+| AI work while the app is closed   | A server with its own AI access, or a system service                           |
+
+## Phone access, next steps
+
+| Idea                                       | What it needs                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Approve Chrome applications from the phone | Showing each form's questions there. Sign-ins and human checks still need the computer |
+| Keep running with the window closed        | A tray icon                                                                            |
+| Alerts on the phone                        | Web push, and a server that sends it                                                   |
 
 ## Company research, next steps
 
@@ -93,3 +98,7 @@ Small next steps that also need no backend: run resume checks for several roles 
 | Compare two agents and show where they disagree     | Doubles the usage for each company                                  |
 | Research several saved roles in the queue           | Easy to add once people use single research                         |
 | Suggest a "Why this company?" answer while applying | Should reuse only facts the person has checked                      |
+
+## Later: a live preview while Claude applies
+
+Show a small picture of the Chrome tab in Apply while Claude fills in a form, so people can watch without switching windows. Claude's own screenshots already pass through the app and could be shown as they arrive. Asked for on January 1, 2027, as a later idea.

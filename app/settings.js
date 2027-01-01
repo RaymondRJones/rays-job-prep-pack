@@ -15,7 +15,7 @@ import {
   state,
 } from "./state.js";
 
-export function createSettings({ report, updates }) {
+export function createSettings({ phone, report, updates, voice }) {
   function backup() {
     const row = (title, text, control) =>
       `<section class="setting"><div><h3>${title}</h3><p>${text}</p></div>${control}</section>`;
@@ -49,6 +49,8 @@ export function createSettings({ report, updates }) {
           "While RayJobPrep is open behind other windows: due next steps once a day, and finished AI sessions. Names are never shown.",
           `<label class="check"><input type="checkbox" id="reminders" ${state.prefs.reminders === false ? "" : "checked"}>On</label>`,
         ) +
+        phone.setting(row) +
+        voice.setting(row) +
         updates.setting(row) +
         report.setting(row) +
         (demo()
@@ -63,7 +65,7 @@ export function createSettings({ report, updates }) {
   function confirmRestore(v) {
     validateBackup(v);
     if (running.size || queue.length)
-      return problem("Finish running sessions first.");
+      return problem("Finish or cancel the sessions in History first.");
     modal(
       "Replace personal workspace?",
       "<p>This replaces your records, profile, drafts and history. RayJobPrep will save one encrypted undo copy on this computer. Your current agent stays selected. You will be asked before sharing any restored chat.</p>",
