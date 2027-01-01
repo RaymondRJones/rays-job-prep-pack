@@ -38,6 +38,7 @@ export const nav = [
   ["Applications", "briefcase-business"],
   ["Outreach", "send"],
   ["AI tools", "sparkles"],
+  ["Stories", "book-open"],
   ["History", "rotate-ccw-clock"],
   ["Profile", "user-round"],
 ];

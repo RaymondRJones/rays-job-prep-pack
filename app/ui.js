@@ -66,6 +66,7 @@ import {
   session,
   state,
 } from "./state.js";
+import { createStories } from "./stories.js";
 import { createSubmitted } from "./submitted.js";
 import { createSuggestions } from "./suggestions.js";
 import { createTools } from "./tools.js";
@@ -209,6 +210,7 @@ const { generate, openSession } = createRuns({
   redraw,
 });
 createSuggestions({ product });
+const stories = createStories({ configure, generate });
 const { markdown, conversation, enhance } = createConversation({
   configure,
   generate,
@@ -217,6 +219,7 @@ const { markdown, conversation, enhance } = createConversation({
   progress,
   research,
   sessionAgent,
+  stories,
 });
 const { start, write, tools, setup } = createTools({
   configure,
@@ -284,6 +287,7 @@ Object.assign(pages, {
   History: () => (session ? conversation() : historyPage()),
   Profile: profile,
   "Response rates": rates.page,
+  Stories: stories.page,
 });
 drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);

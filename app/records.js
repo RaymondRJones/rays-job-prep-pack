@@ -1,6 +1,6 @@
 // Rules about records and AI sessions. Nothing here touches the page.
 import { marked } from "./vendor/marked.esm.js";
-import { day } from "./data.js";
+import { criteria, day, themes } from "./data.js";
 
 export const steps = ["Saved", "Applied", "Screening", "Interview", "Offer"];
 export const closed = ["Rejected", "Withdrawn", "Dismissed", "Closed"];
@@ -346,6 +346,75 @@ export function openings(s, i) {
         : [],
     );
   });
+}
+// The scores in a Story coach answer, or null when it is not in that form.
+export function storyReview(message) {
+  const list = tables(message).map(({ heads, rows }) => ({
+    rows,
+    col: (pattern) => at(heads, pattern),
+  }));
+  const card = list.find(({ col }) => col(/^criteri/) >= 0),
+    fits = list.find(({ col }) => col(/^theme/) >= 0);
+  const overall = parseFloat(
+    /overall[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*\/\s*10/i.exec(message.content)?.[1],
+  );
+  if (!card || !(overall >= 1 && overall <= 10)) return null;
+  const pick = ({ rows, col }, names, first) => {
+    const at = col(first);
+    return names.flatMap((name) => {
+      const cells = rows.find(
+        (cells) => cells[at]?.toLowerCase() === name.toLowerCase(),
+      );
+      return cells ? [[name, (pattern) => cells[col(pattern)] ?? ""]] : [];
+    });
+  };
+  const scores = pick(card, criteria, /^criteri/)
+    .map(([name, cell]) => ({
+      name,
+      score: parseFloat(cell(/^score/)),
+      evidence: unquote(cell(/^evidence/)),
+      raise: cell(/^what would/),
+    }))
+    .filter((x) => x.score >= 1 && x.score <= 10);
+  if (scores.length !== criteria.length) return null;
+  const all = blocks(message),
+    from = all.findIndex(
+      (t) => t.type === "heading" && !/^(score|theme)/i.test(t.text),
+    ),
+    start = all.findIndex(
+      (t) => t.type === "heading" && /^stronger version/i.test(t.text),
+    ),
+    end = all.findIndex((t, i) => i > start && t.type === "heading");
+  return {
+    overall,
+    scores,
+    themes: fits
+      ? pick(fits, themes, /^theme/).map(([name, cell]) => ({
+          name,
+          fit: /^strong/i.test(cell(/^fit/)) ? "Strong" : "Possible",
+          question: cell(/^question/),
+        }))
+      : [],
+    draft:
+      start < 0
+        ? ""
+        : all
+            .slice(start + 1, end < 0 ? undefined : end)
+            .map((t) => t.raw)
+            .join("")
+            .replace(/^> ?/gm, "")
+            .replace(/\*\*/g, "")
+            .trim(),
+    // Everything after the tables, for reading.
+    rest:
+      from < 0
+        ? ""
+        : all
+            .slice(from)
+            .filter((t) => t.type !== "table")
+            .map((t) => t.raw)
+            .join(""),
+  };
 }
 // The requirement table of a role match, or null.
 export function roleMatch(s) {

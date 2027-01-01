@@ -791,7 +791,7 @@ Sources:
   await p.getByText("Copied response").waitFor();
   await fill("answer", "I built a tool.");
   await click("nav:History");
-  await p.locator('[data-do^="session:"]').click();
+  await p.locator('[data-do^="session:"]').first().click();
   assert.equal(
     await p.locator("[name=answer]").inputValue(),
     "I built a tool.",
@@ -1178,7 +1178,7 @@ Sources:
   assert.equal(await p.locator(".pane-head").count(), 0);
   // A reviewed rewrite reaches the saved resume only without open questions.
   await click("nav:History");
-  await p.locator('[data-do^="session:"]').click();
+  await p.locator('[data-do^="session:"]').first().click();
   const waiting = () => p.locator(".suggestion").count();
   assert.equal(await waiting(), 3);
   assert.match(
@@ -1221,12 +1221,12 @@ Sources:
   );
   await click("revert");
   await click("nav:History");
-  await p.locator('[data-do^="session:"]').click();
+  await p.locator('[data-do^="session:"]').first().click();
   // Dismissed suggestions stay dismissed after leaving the session.
   await click("reject:2.0");
   await click("nav:History");
   await p.getByText("2 to review").waitFor();
-  await p.locator('[data-do^="session:"]').click();
+  await p.locator('[data-do^="session:"]').first().click();
   assert.equal(await waiting(), 2);
   await click("review:dismissed");
   await click("reopen:2.0");
@@ -1276,7 +1276,7 @@ Sources:
     await fill("resume", "- " + text);
     await p.locator("#profile .primary").click();
     await click("nav:History");
-    await p.locator('[data-do^="session:"]').click();
+    await p.locator('[data-do^="session:"]').first().click();
     assert.equal(await p.locator('[data-do="accept:2.2"]').count(), buttons);
   }
   // Undo never crosses from the sample into the personal workspace.

@@ -269,12 +269,29 @@ try {
     window.steps = new Set();
     new MutationObserver(() => {
       const [step] =
-        document.querySelector("dialog").textContent.match(/Role \d of 2/) ?? [];
+        document.querySelector("dialog").textContent.match(/Role \d of 2/) ??
+        [];
       if (step) window.steps.add(step);
     }).observe(document.querySelector("dialog"), {
       childList: true,
       subtree: true,
     });
+    // A busy computer can report that the dialog closed long after it did.
+    document.addEventListener(
+      "close",
+      (e) => {
+        if (e.late) return;
+        e.stopImmediatePropagation();
+        setTimeout(
+          () =>
+            e.target.dispatchEvent(
+              Object.assign(new Event("close"), { late: true }),
+            ),
+          62,
+        );
+      },
+      true,
+    );
   });
   await p.locator("dialog .primary").click();
   await p.getByText("No jobs waiting").waitFor();

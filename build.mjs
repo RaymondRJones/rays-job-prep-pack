@@ -155,9 +155,10 @@ if (process.argv.includes("--package")) {
     fs.mkdirSync("dist/dmg");
     execFileSync("ditto", [bundle, "dist/dmg/RayJobPrep.app"]);
     fs.symlinkSync("/Applications", "dist/dmg/Applications");
+    // ULFO packs faster and smaller than UDZO. Any Mac that runs Electron opens it.
     execFileSync("hdiutil", [
       ...["create", "-volname", "RayJobPrep", "-srcfolder", "dist/dmg"],
-      ...["-ov", "-format", "UDZO", archive],
+      ...["-ov", "-format", "ULFO", archive],
     ]);
   } else {
     // Git's tar cannot write ZIP files, so use the one that ships with Windows.

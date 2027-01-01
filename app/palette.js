@@ -16,11 +16,12 @@ export function createPalette() {
   const commands = () => [
     ["edit:jobs", "Add application", "plus"],
     ["edit:people", "Add contact", "plus"],
+    ["story:new", "Add story", "plus"],
     ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
     ["nav:Response rates", "Go to Response rates", "chart-no-axes-column"],
     ...agents
       .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
-      .filter((_, j) => !retired.includes(j)),
+      .filter((_, j) => !retired.includes(j) && j !== 9),
     ["linkedin", "Open my LinkedIn", "external-link"],
     ["config", "Choose AI agent", "cpu"],
     ["backup", "Local data and backups", "database"],

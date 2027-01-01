@@ -40,10 +40,19 @@ export function createApply(ui) {
       "Apply to " + current.job.company,
       `<p class="working" role="status">${esc(text)}</p>`,
     );
+  // Starts the next role once the browser reports that the dialog closed.
+  let waiting = null;
   dialog.addEventListener("close", () => {
-    if (dialog.open) return;
+    const start = waiting;
+    waiting = null;
+    if (dialog.open) {
+      // Another dialog was opened meanwhile. Do not take its place.
+      if (start) toast("Paused. Open Apply to continue.");
+      return;
+    }
     if (current) run++;
     current = null;
+    if (start) return start();
     if (rest.length)
       toast(
         rest.length === 1
@@ -52,17 +61,16 @@ export function createApply(ui) {
       );
     rest = [];
   });
-  // Runs after the dialog has closed, which would clear the list.
+  // Call right after closing the dialog. That event arrives later and would
+  // otherwise end the next role, however long a fixed wait is.
   function next() {
     const left = rest;
     rest = [];
     if (left.length)
-      setTimeout(() => {
-        // Another dialog was opened meanwhile. Do not take its place.
-        if (dialog.open) return toast("Paused. Open Apply to continue.");
+      waiting = () => {
         rest = left.slice(1);
         begin(left[0]);
-      }, 60);
+      };
   }
   function beginAll(jobs) {
     total = jobs.length;
