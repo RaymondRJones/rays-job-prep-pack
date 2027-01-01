@@ -50,9 +50,9 @@ export function createAssist(ui) {
     modal(
       "One thing before the first application",
       `<p>Claude fills in the form in your Chrome. Chrome needs these two free extensions. Add what is missing, sign in there, then continue.</p><ul class="needs">${row(have.helper, "Claude in Chrome", "Lets Claude work in the page.", "claude")}${row(have.simplify, "Simplify Copilot", "Fills in your details.", "simplify")}</ul>`,
-      () => {
+      async () => {
         skipped = true;
-        ui.close();
+        await ui.close();
         start(ids);
       },
       "Continue",

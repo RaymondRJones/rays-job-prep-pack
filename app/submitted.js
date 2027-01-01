@@ -3,7 +3,7 @@ import { day } from "./data.js";
 import { onSimplify } from "./records.js";
 import { on } from "./actions.js";
 import { $, btn, dialog, esc, field, link } from "./dom.js";
-import { hide, modal, problem } from "./messages.js";
+import { closed, hide, modal, problem } from "./messages.js";
 import { go, render } from "./shell.js";
 import { data, save } from "./state.js";
 
@@ -87,7 +87,7 @@ export function createSubmitted({
     submitted(k) {
       askSubmitted(data.jobs.find((x) => x.id === k));
     },
-    apply(k, id) {
+    async apply(k, id) {
       let job = id && data.jobs.find((x) => x.id === id);
       if (!job) {
         const form = $("dialog form");
@@ -99,7 +99,7 @@ export function createSubmitted({
         save();
         render();
       }
-      if (dialog.open) dialog.close();
+      await closed();
       go("Apply");
       assist.begin([job.id]);
     },

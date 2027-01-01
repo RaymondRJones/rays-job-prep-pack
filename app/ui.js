@@ -33,7 +33,7 @@ import { createHub } from "./hub.js";
 import { createKeyboard } from "./keyboard.js";
 import { createList } from "./list.js";
 import { createLooks } from "./looks.js";
-import { modal, notify, output, problem, toast } from "./messages.js";
+import { closed, modal, notify, output, problem, toast } from "./messages.js";
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
@@ -161,7 +161,7 @@ const assist = createAssist({
   notify,
   save,
   render,
-  close: () => dialog.close(),
+  close: closed,
   link: (v) => link("jobs", v),
   page: () => page,
   data: () => data,
@@ -192,7 +192,7 @@ const hub = createHub({
   applying,
   demo,
   prefs,
-  close: () => dialog.close(),
+  close: closed,
   dismiss: (x) => dismissRole(x),
   everyday: (id) => everyday(id),
   link: (v) => link("jobs", v),

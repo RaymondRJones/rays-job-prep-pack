@@ -161,6 +161,7 @@ try {
   // Applying saves a new role first, then explains the one-time setup.
   await click("nav:Applications");
   const add = async (company) => {
+    await click("nav:Applications");
     await click("edit:jobs");
     assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
     await fill("name", "Engineer");

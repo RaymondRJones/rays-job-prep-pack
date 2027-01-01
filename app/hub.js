@@ -386,8 +386,8 @@ export function createHub(ui) {
         (list.length > batch
           ? `<p>Only ${batch} at a time. The other ${list.length - batch} stay in the list.</p>`
           : ""),
-      () => {
-        ui.close();
+      async () => {
+        await ui.close();
         start();
       },
       "Fill them in",
