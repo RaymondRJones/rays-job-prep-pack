@@ -32,7 +32,8 @@ export function update(x, v) {
       entry.note = message.trim();
       next.draft = "";
     }
-    if (x.opened && v.status !== "Saved") next.opened = "";
+    if (v.status !== "Saved")
+      for (const name of ["opened", "run"]) if (x[name]) next[name] = "";
     Object.assign(next, logged(v.log ? v : x, entry));
   } else if (v.date && v.date !== x.date) {
     // Correcting the date also corrects the entry that came from it.
@@ -147,6 +148,13 @@ const cellText = (tokens) =>
           : t.text,
     )
     .join("");
+const href = (tokens = []) => {
+  for (const t of tokens) {
+    const found = t.type === "link" ? t.href : href(t.tokens);
+    if (/^https?:\/\//i.test(found) && URL.canParse(found)) return found;
+  }
+  return "";
+};
 const parsed = new WeakMap();
 // Long answers can stall the parser, so those stay plain text.
 function blocks(message) {
@@ -167,6 +175,7 @@ const tables = (message) =>
     .map((t) => ({
       heads: t.header.map((c) => cellText(c.tokens).trim().toLowerCase()),
       rows: t.rows.map((row) => row.map((c) => cellText(c.tokens).trim())),
+      links: t.rows.map((row) => row.map((c) => href(c.tokens))),
     }));
 const at = (heads, pattern) => heads.findIndex((name) => pattern.test(name));
 // What the answer says before its first heading or table.
@@ -190,6 +199,7 @@ export function suggestions(s) {
       const from = at(heads, /^(bullet|quote|original)/),
         to = at(heads, /^(rewrite|suggest)/),
         why = at(heads, /^(what is missing|missing|reason|why)/),
+        reason = at(heads, /^(reason|why)/),
         score = at(heads, /^score/),
         need = at(heads, /^necessity/);
       if (from < 0 || to < 0 || from === to) return [];
@@ -219,6 +229,7 @@ export function suggestions(s) {
             before: unquote(before),
             after: unquote(after),
             why: cells[why] ?? "",
+            reason: reason === why ? "" : (cells[reason] ?? ""),
             score: Number.isNaN(points) ? "" : points,
             priority: level,
             state: s.decisions?.[key] ?? "open",
@@ -228,6 +239,18 @@ export function suggestions(s) {
     });
   });
 }
+// Bullets the AI scored as already strong.
+export const strengths = (s, i) =>
+  tables(s.messages[i]).flatMap(({ heads, rows }) => {
+    const from = at(heads, /^(bullet|quote|original)/),
+      score = at(heads, /^score/);
+    return rows
+      .map((cells) => ({
+        before: unquote(cells[from] ?? ""),
+        score: parseFloat(cells[score]),
+      }))
+      .filter((x) => x.before && x.score >= 8);
+  });
 export const openSuggestions = (s) =>
   suggestions(s).filter((x) => x.state === "open");
 const unquote = (text) =>
@@ -270,6 +293,59 @@ export function findPassage(text, quote, bullet) {
   // A next line in lowercase is the rest of the same bullet.
   if (bullet && /^[ \t]*\r?\n[ \t]*[a-z(&,]/.test(rest)) return null;
   return { now, start: index + before.length };
+}
+// The resume with every open suggestion in place. "mark" wraps each change.
+export function suggested(text, list, mark = (x) => x.after) {
+  const places = list
+    .map((x) => ({ x, ...findPassage(text, x.before, true) }))
+    .filter((p) => p.now)
+    .sort((a, b) => a.start - b.start);
+  let out = "",
+    end = 0;
+  const used = [];
+  for (const { x, now, start } of places) {
+    if (start < end) continue;
+    out += text.slice(end, start) + mark(x, used.length);
+    end = start + now.length;
+    used.push(x);
+  }
+  return { text: out + text.slice(end), used };
+}
+// Openings listed in a Find roles answer.
+export function openings(s, i) {
+  if (s.index !== 8) return [];
+  const known = (text = "") =>
+    /^(unknown|n\/a|not (stated|listed|given)|none|-|—)?\.?$/i.test(text)
+      ? ""
+      : text;
+  return tables(s.messages[i]).flatMap(({ heads, rows, links }) => {
+    const col = (pattern) => at(heads, pattern);
+    const [name, firm, place, pay, posted, url, why] = [
+      /^(role|title|job)/,
+      /^company/,
+      /^location/,
+      /^(pay|salary)/,
+      /^posted/,
+      /^(link|url)/,
+      /^why/,
+    ].map(col);
+    if (name < 0 || firm < 0) return [];
+    return rows.flatMap((cells, n) =>
+      known(cells[name]) && known(cells[firm])
+        ? [
+            {
+              name: cells[name],
+              company: cells[firm],
+              location: known(cells[place]),
+              pay: known(cells[pay]),
+              posted: known(cells[posted]),
+              why: known(cells[why]),
+              channel: links[n][url] || links[n][name] || "",
+            },
+          ]
+        : [],
+    );
+  });
 }
 // The requirement table of a role match, or null.
 export function roleMatch(s) {
@@ -346,12 +422,11 @@ export function blockers(data, connected) {
       "No resume saved, so AI advice stays generic.",
     );
   for (const x of data.jobs.filter((x) => x.status === "Interview")) {
-    if (data.history.some((s) => [2, 4].includes(s.index) && linked(s, x)))
-      continue;
+    if (data.history.some((s) => s.index === 7 && linked(s, x))) continue;
     add(
       "prepare:jobs:" + x.id,
-      "Prepare",
-      `Interview stage at ${x.company}, no practice or prep session yet.`,
+      "Research",
+      `Interview stage at ${x.company}, no company research yet.`,
     );
     break;
   }
@@ -373,19 +448,12 @@ export function blockers(data, connected) {
       "Plan",
       `${count(idle.length, "active application has", "active applications have")} no next step.`,
     );
-  const heard = jobs.filter((x) => reached(x, "Screening")).length,
-    met = jobs.filter((x) => reached(x, "Interview")).length;
+  const heard = jobs.filter((x) => reached(x, "Screening")).length;
   if (jobs.length >= 10 && heard / jobs.length < 0.1)
     add(
       "agent:0",
       "Check resume",
       `${heard} of ${jobs.length} applications reached a screening.`,
-    );
-  else if (met >= 5 && !jobs.some((x) => reached(x, "Offer")))
-    add(
-      "agent:2",
-      "Practice",
-      `${met} roles reached an interview, no offer yet.`,
     );
   const saved = data.jobs.filter((x) => x.status === "Saved").length;
   if (saved >= 5 && !jobs.some((x) => daysSince(x.date) < 7))
@@ -402,3 +470,13 @@ export function linked(s, job) {
   const { role } = JSON.parse(s.messages[1].content);
   return role?.title === job.name && role.company === job.company;
 }
+
+// Outreach sessions started from a contact begin with "Name at Company".
+export const isAbout = (s, k, x) =>
+  k === "jobs"
+    ? linked(s, x)
+    : s.person
+      ? s.person === x.id
+      : s.index === 3 &&
+        shared(s).input.startsWith(x.name + " at " + x.company + "\n");
+export const shared = (s) => JSON.parse(s.messages[1].content);

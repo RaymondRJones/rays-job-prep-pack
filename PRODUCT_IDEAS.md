@@ -74,7 +74,7 @@ Small next steps that also need no backend: run resume checks for several roles 
 
 | Idea                              | What it needs                                                         |
 | --------------------------------- | --------------------------------------------------------------------- |
-| Job discovery                     | A licensed job source, network access and a privacy decision          |
+| Automatic job discovery           | A licensed job source. **Find roles** searches the web when asked     |
 | Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary |
 | Contact lookup                    | A contact data provider, with consent and cost questions              |
 | Sending messages                  | Email sign-in and an approval step for each message                   |
@@ -84,3 +84,12 @@ Small next steps that also need no backend: run resume checks for several roles 
 | AI work while the app is closed   | A server with its own AI access, or a system service                  |
 | Resume versions per application   | File storage in the workspace and a new backup format                 |
 | Reusable application answers      | A new encrypted section. Most employer forms ask the same questions   |
+
+## Company research, next steps
+
+| Idea                                                | Why it waits                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------- |
+| Open each source and confirm the quote              | Needs page fetching, which gives a malicious page more to work with |
+| Compare two agents and show where they disagree     | Doubles the usage for each company                                  |
+| Research several saved roles in the queue           | Easy to add once people use single research                         |
+| Suggest a "Why this company?" answer while applying | Should reuse only facts the person has checked                      |

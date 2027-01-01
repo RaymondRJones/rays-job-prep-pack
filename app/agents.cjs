@@ -35,6 +35,7 @@ const lines = (text) => text.split("\n").map(parse).filter(Boolean);
 const disarm = (text) => text.replaceAll("@", "\uff20");
 const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
+// Web search is only on for tools that send no resume, contacts or profile.
 const providers = {
   "Claude Code": {
     bin: "claude",
@@ -42,28 +43,58 @@ const providers = {
       ? "irm https://claude.ai/install.ps1 | iex"
       : "curl -fsSL https://claude.ai/install.sh | bash",
     login: "claude auth login",
-    args: (model) => [
-      ...["-p", "--output-format", "json", "--tools", "", "--safe-mode"],
+    args: (model, web) => [
+      ...["-p", "--output-format", "stream-json", "--verbose"],
+      ...["--include-partial-messages", "--tools", web ? "WebSearch" : ""],
+      ...(web ? ["--allowedTools", "WebSearch"] : []),
+      "--safe-mode",
       ...["--strict-mcp-config", "--no-session-persistence"],
       ...["--system-prompt-file", "system.md"],
       ...(model ? ["--model", model] : []),
     ],
     answer: ({ out }) => {
-      const r = parse(out);
+      const r = lines(out).findLast((e) => e.type === "result");
       return r?.is_error ? { error: r.result } : { text: r?.result };
+    },
+    progress: (e, now) => {
+      const { type, content_block: block, delta } = e.event ?? {},
+        content = Array.isArray(e.message?.content) ? e.message.content : [];
+      // Each turn starts over, and only the last one is the answer.
+      if (type === "message_start") return { text: "" };
+      if (block?.type === "thinking") return { stage: "thinking" };
+      if (delta?.type === "text_delta" && typeof delta.text === "string")
+        return { stage: "writing", text: now.text + delta.text };
+      const search = content.find(
+        (c) => c?.type === "tool_use" && c.name === "WebSearch",
+      );
+      if (e.type === "assistant" && search)
+        return {
+          stage: "searching",
+          query: search.input?.query,
+          searches: now.searches + 1,
+          text: "",
+        };
+      if (e.type === "user" && content.some((c) => c?.type === "tool_result"))
+        return { stage: "reading" };
     },
     signedIn: async (file) =>
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
-    models: async () => ["opus", "sonnet", "haiku", "fable"],
+    // The first model is the suggested one. Every plan includes Sonnet.
+    models: async () =>
+      ["Sonnet", "Opus", "Haiku", "Fable"].map((name) => ({
+        id: name.toLowerCase(),
+        name: name + " (latest)",
+      })),
   },
   Codex: {
     bin: "codex",
     install: "npm install -g @openai/codex",
     login: "codex login",
-    args: (model) => [
+    args: (model, web) => [
       ...["exec", "--json", "--ephemeral", "--skip-git-repo-check"],
       ...["--ignore-user-config", "--ignore-rules", "--sandbox", "read-only"],
-      ...["-c", "web_search=disabled", "-c", "agents.enabled=false"],
+      ...["-c", "web_search=" + (web ? "live" : "disabled")],
+      ...["-c", "agents.enabled=false"],
       ...[
         "shell_tool",
         "unified_exec",
@@ -86,11 +117,24 @@ const providers = {
               .at(-1)?.item.text,
           };
     },
+    // Codex sends whole messages, and names a search only once it is done.
+    progress: ({ type, item }, now) => {
+      if (type === "item.completed" && item?.type === "agent_message")
+        return { stage: "writing", text: item.text };
+      if (item?.type !== "web_search") return;
+      if (type === "item.started")
+        return { stage: "searching", query: "", text: "" };
+      if (type !== "item.completed") return;
+      return item.action?.type === "search"
+        ? { stage: "reading", query: item.query, searches: now.searches + 1 }
+        : { stage: "reading", query: "" };
+    },
     signedIn: async (file) => (await run(file, ["login", "status"])).code === 0,
     models: async (file) =>
       parse((await run(file, ["debug", "models"])).out)
         ?.models.filter((m) => m.visibility === "list")
-        .map((m) => m.slug),
+        .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+        .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
   },
   Gemini: {
     bin: "gemini",
@@ -119,7 +163,7 @@ const providers = {
     },
     models: async (file) =>
       parse((await run(file, ["models", "list", "-o", "json"])).out)?.map(
-        (m) => m.id,
+        (m) => ({ id: m.id, name: m.id }),
       ),
   },
 };
@@ -197,7 +241,13 @@ function environment(file) {
 function run(
   file,
   args,
-  { input = "", cwd = path.dirname(file), signal, timeout = 20000 } = {},
+  {
+    input = "",
+    cwd = path.dirname(file),
+    signal,
+    timeout = 20000,
+    online,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     const shim = file.endsWith(".cmd");
@@ -253,7 +303,8 @@ function run(
       timeout,
     );
     signal?.addEventListener("abort", abort);
-    let received = 0;
+    let received = 0,
+      partial = "";
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8").on("data", (chunk) => {
         if (reason) return;
@@ -264,6 +315,10 @@ function run(
           );
         if (stream === child.stdout) out += chunk;
         else err += chunk;
+        if (!online || stream !== child.stdout) return;
+        const whole = (partial + chunk).split("\n");
+        partial = whole.pop();
+        for (const line of whole) online(line);
       });
     }
     child.stdin.on("error", () => {});
@@ -311,7 +366,37 @@ function transcript(messages) {
     "\n\nWrite only the coach's next reply."
   );
 }
-async function ask(config, messages, cwd, signal) {
+// Turns an agent's own events into what it is doing now, a few times a second.
+// This is only for the screen. The answer always comes from the full output.
+function reporter(read, send) {
+  let now = { stage: "", query: "", searches: 0, text: "" },
+    timer;
+  const text = (v, max) =>
+    typeof v === "string" ? rearm(v.slice(0, max)) : "";
+  return {
+    line: (line) => {
+      try {
+        const next = read(parse(line), now);
+        if (!next) return;
+        now = { ...now, ...next };
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          send({
+            ...now,
+            query: text(now.query, 120)
+              .replace(/[\p{C}\s]+/gu, " ")
+              .trim(),
+            text: text(now.text, 20000),
+          });
+        }, 250);
+      } catch {
+        // An event in an unknown shape says nothing about progress.
+      }
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+async function ask(config, messages, cwd, signal, web = false, send) {
   const p =
     Object.hasOwn(providers, config.provider) && providers[config.provider];
   if (!p) throw Error("Choose Claude Code, Codex or Gemini, then retry.");
@@ -335,21 +420,31 @@ async function ask(config, messages, cwd, signal) {
   fs.mkdirSync(cwd, { recursive: true });
   const system = disarm(
     messages[0].content +
-      " Answer directly in chat. Do not use tools or read files.",
+      (web
+        ? " Answer directly in chat. Use only web search. Do not read files or run commands."
+        : " Answer directly in chat. Do not use tools or read files."),
   );
   fs.writeFileSync(path.join(cwd, "system.md"), system);
   fs.writeFileSync(
     path.join(cwd, "no-tools.toml"),
-    '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n',
+    (web
+      ? '[[rule]]\ntoolName = "google_web_search"\ndecision = "allow"\npriority = 999\n\n'
+      : "") +
+      `[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = ${web ? 998 : 999}\n`,
   );
   const text = disarm(transcript(messages));
   const cleanup = config.provider === "Gemini" ? geminiCleanup(cwd) : null;
-  const result = await run(file, p.args(config.model), {
+  const report = send && p.progress && reporter(p.progress, send);
+  // Ending the program takes a moment, and nothing may appear meanwhile.
+  signal?.addEventListener("abort", () => report?.stop(), { once: true });
+  const result = await run(file, p.args(config.model, web), {
     input: config.provider === "Claude Code" ? text : system + "\n\n" + text,
     cwd,
     signal,
     timeout: 600000,
+    online: report?.line,
   }).finally(() => {
+    report?.stop();
     cleanup?.();
   });
   const answer = p.answer(result);
@@ -381,4 +476,4 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask };
+module.exports = { status, ask, find, run, lines };

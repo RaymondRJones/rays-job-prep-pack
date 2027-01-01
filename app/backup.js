@@ -1,4 +1,4 @@
-import { agents, stages, contacts, prompt } from "./data.js";
+import { agents, stages, contacts, prompt, ways } from "./data.js";
 
 function check(condition) {
   if (!condition) throw Error("Invalid backup");
@@ -36,7 +36,11 @@ export function validateBackup(v) {
     "drafts",
     "answers",
     "autoSubmit",
+    "linkedin",
+    "file",
   ]);
+  if (d.linkedin !== undefined) check(text(d.linkedin));
+  if (d.file) check(uuid.test(d.file));
   if (d.autoSubmit !== undefined) check(typeof d.autoSubmit === "boolean");
   if (d.answers !== undefined) {
     check(Array.isArray(d.answers) && d.answers.length <= 5000);
@@ -73,7 +77,7 @@ export function validateBackup(v) {
           "reached",
           "log",
           ...(key === "jobs"
-            ? ["location", "pay", "opened"]
+            ? ["location", "pay", "opened", "simplify", "run", "runUrl", "via"]
             : ["job", "draft"]),
         ]);
         const { log = [], ...rest } = x;
@@ -87,6 +91,7 @@ export function validateBackup(v) {
         }
         check(!x.opened || date(x.opened));
         check(!x.job || uuid.test(x.job));
+        check(!x.via || ways.includes(x.via));
         check(x.due === "" || date(x.due));
         check((key === "jobs" ? stages : contacts).includes(x.status));
         if (x.reached !== undefined) check(stages.includes(x.reached));
@@ -116,13 +121,18 @@ export function validateBackup(v) {
               "pay",
               "job",
               "draft",
+              "via",
             ].includes(parts[3]) &&
+            (parts[3] !== "via" ||
+              (parts[1] === "jobs" && ["", ...ways].includes(value))) &&
             (parts[3] !== "job" || value === "" || uuid.test(value)),
         );
       } else
         check(
-          /^(profile:(target|resume|profile)|tool:[0-6])$/.test(name) ||
-            (/^role:[0-6]$/.test(name) && (value === "" || uuid.test(value))) ||
+          /^(profile:(target|resume|profile|linkedin)|tool:[0-8])$/.test(
+            name,
+          ) ||
+            (/^role:[0-8]$/.test(name) && (value === "" || uuid.test(value))) ||
             (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
         );
     }

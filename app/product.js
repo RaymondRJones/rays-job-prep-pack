@@ -14,15 +14,22 @@ import {
   linked,
   openSuggestions,
   priorities,
+  openings,
   quiet,
   reached,
   roleMatch,
   steps,
+  strengths,
+  suggested,
   suggestions,
   summary,
   unsent,
 } from "./records.js";
 
+import { readable } from "./resume.js";
+import { stale } from "./research.js";
+
+const gap = /\[[^\]]*\]/;
 const dropped = ["Rejected", "Withdrawn", "Dismissed"];
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 
@@ -105,6 +112,14 @@ export function createViews(ui) {
         ", ",
       )} in your resume.</p>${gaps.length ? `<p>Gaps: ${esc(gaps.join("; "))}</p>` : ""}<p class="hint">${icon("sparkles", 13)}AI assessment from ${ago(s.date)}. Check it yourself. ${btn("session:" + s.id, "Open", "", "link")}</p>`;
   }
+  function research(x) {
+    const s = ui
+      .data()
+      .history.find((s) => s.index === 7 && linked(s, x) && s.messages[2]);
+    if (!s) return "";
+    const text = summary(s.messages[2]).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+    return `${text ? `<p>${esc(text.replace(/[*_#`]/g, "").trim())}</p>` : ""}<p class="hint">${icon("sparkles", 13)}AI research from ${ago(s.date)}.${stale(s) ? " Run it again before an interview, since news may have changed." : ""} ${btn("session:" + s.id, "Open cheat sheet", "", "link")}</p>`;
+  }
   function relation(x) {
     const last = lastContact(x),
       waiting =
@@ -131,6 +146,7 @@ export function createViews(ui) {
             [x.status === "Saved" ? "Saved" : "Applied", ago(x.date)],
             ["Location", x.location],
             ["Pay", x.pay],
+            ["Applied through", applied(x) && (x.via || "Not recorded")],
           ]
         : [...relation(x), ["Contact", url ? "" : x.channel]]
     ).filter(([, v]) => v);
@@ -150,6 +166,7 @@ export function createViews(ui) {
     ${saved && x.opened ? `<div class="notice">Did you submit this application?${btn("submitted:" + x.id, "Answer")}</div>` : ""}
     ${copy ? `<div class="notice warn">Possible duplicate, ${esc(copy.status.toLowerCase())} ${ago(copy.date)}.${btn("show:jobs:" + copy.id, "View other")}</div>` : ""}
     <dl class="facts">${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${jobs ? ui.how(x) : ""}
     ${closed.includes(x.status) ? "" : `<div class="step"><label>Next step<input data-next="next" data-at="${at}" value="${esc(x.next)}" placeholder="Nothing planned"></label><label>Date<input type="date" data-next="due" data-at="${at}" value="${esc(x.due)}"></label></div>`}
     ${
       jobs
@@ -160,6 +177,17 @@ export function createViews(ui) {
             btn(
               "compare:" + x.id,
               match(x) ? "Run again" : "Compare",
+              "",
+              "link",
+            ),
+          ) +
+          block(
+            "Company research",
+            research(x) ||
+              "<p>What they do, recent news and questions to ask, with sources.</p>",
+            btn(
+              "prepare:" + at,
+              research(x) ? "Run again" : "Research",
               "",
               "link",
             ),
@@ -180,24 +208,82 @@ export function createViews(ui) {
         .join("") +
         (others.length > 5 ? `<p>${others.length - 5} more</p>` : ""),
     )}
-    ${block("AI sessions", sessions.slice(0, 5).map(ui.sessionRow).join(""), jobs ? btn("prepare:" + at, "Prepare", "", "link") : "")}
+    ${block("AI sessions", sessions.slice(0, 5).map(ui.sessionRow).join(""))}
     ${block(jobs ? "Timeline" : "Contact history", `<form id="log" data-at="${at}"><input name="note" aria-label="${jobs ? "Add a note" : "Log a conversation"}" placeholder="${jobs ? "Add a note, dated today" : "Log a conversation, dated today"}" value="${esc(typed)}"><button>Add</button></form>${timeline(x)}`)}`;
   }
 
-  // Suggestions
-  function review(s, i, show) {
+  // Suggestions, most useful first. The number is the same on the page.
+  const ranked = (s, i) =>
+    suggestions(s)
+      .filter((x) => x.message === i)
+      .sort(
+        (a, b) =>
+          priorities.indexOf(a.priority) - priorities.indexOf(b.priority) ||
+          (a.score || 10) - (b.score || 10),
+      )
+      .map((x, n) => ({ ...x, rank: n + 1 }));
+  const tone = (score) => (score < 4 ? "low" : score < 7 ? "mid" : "high");
+  // What to draw on the resume: weak bullets by rank, strong ones with a tick.
+  function marks(s, i, changed) {
+    const draw = (text) => esc(text).replace(/\[[^\]]*\]/g, "<mark>$&</mark>");
+    return [
+      ...ranked(s, i)
+        .filter((x) => x.state !== "dismissed")
+        .map((x) => {
+          const done = x.state === "accepted";
+          return {
+            key: x.key,
+            text: x.before,
+            before: x.before,
+            badge: done ? "✓" : x.rank,
+            tone: done ? "done" : tone(x.score || 5),
+            label: done
+              ? "Accepted change"
+              : `Number ${x.rank}${x.score === "" ? "" : `, scored ${x.score} out of 10`}. Show the suggestion`,
+            // An accepted text with questions was finished by hand, so the
+            // suggestion is not what the resume says now.
+            html: changed && !(done && gap.test(x.after)) ? draw(x.after) : "",
+          };
+        }),
+      ...strengths(s, i).map((x, n) => ({
+        key: "strong" + n,
+        text: x.before,
+        before: x.before,
+        badge: x.score,
+        tone: "strong",
+        label: `Scored ${x.score} out of 10. Keep it as it is`,
+        html: "",
+      })),
+    ];
+  }
+  // The same marks on a page made from text, when there is no PDF.
+  function paper(text, list) {
+    const { text: marked, used } = suggested(
+      text,
+      list,
+      (_, n) => `@@change${n}@@`,
+    );
+    return `<div class="paper">${readable(marked, esc).replace(
+      /@@change(\d+)@@/g,
+      (_, n) => {
+        const x = used[n];
+        return `<span class="region ${x.tone}${x.html ? " new" : ""}" role="button" tabindex="0" data-do="mark:${x.key}" data-mark="${x.key}" aria-label="${esc(x.label)}" title="${esc(x.label)}"><i>${x.badge}</i><span>${x.html || esc(x.before)}</span></span>`;
+      },
+    )}</div>`;
+  }
+  function review(s, i, show, changed, latest) {
     const all = suggestions(s).filter((x) => x.message === i);
     if (!all.length) return "";
     const count = (state) => all.filter((x) => x.state === state).length;
     const source = s.index ? "LinkedIn profile" : "resume";
     const text = ui.data()[s.index ? "profile" : "resume"];
-    const list = all
-      .filter((x) => x.state === show)
-      .sort(
-        (a, b) =>
-          priorities.indexOf(a.priority) - priorities.indexOf(b.priority),
+    const open = all.filter((x) => x.state === "open"),
+      ready = open.filter(
+        (x) => !gap.test(x.after) && findPassage(text, x.before, true),
       );
-    return `<section class="review" aria-label="Suggestions"><div class="tabs" role="group" aria-label="Show suggestions">${[
+    const list = ranked(s, i).filter((x) => x.state === show);
+    const sheet = !s.index && latest;
+    return `${sheet ? `<div class="markup">${desk(s, i, changed, open, ready, all)}` : ""}<section class="review" aria-label="Suggestions"><div class="tabs" role="group" aria-label="Show suggestions">${[
       ["open", "To review"],
       ["accepted", "Accepted"],
       ["dismissed", "Dismissed"],
@@ -210,7 +296,7 @@ export function createViews(ui) {
       list
         .map((x) => {
           const found = findPassage(text, x.before, s.index === 0);
-          return `<div class="suggestion" data-key="${x.key}"><div class="row"><em class="${{ High: "late", Medium: "soon" }[x.priority] ?? ""}">${x.priority} priority</em>${x.score === "" ? "" : `<small>Scored ${x.score}/10 by AI</small>`}</div>${x.why && !/^nothing$/i.test(x.why) ? `<p><b>${s.index ? "Why" : "Missing"}:</b> ${esc(x.why)}</p>` : ""}<p class="diff">${diff(
+          return `<div class="suggestion" data-key="${x.key}"><div class="row">${sheet ? `<button type="button" class="rank ${x.state === "accepted" ? "done" : tone(x.score || 5)}" data-do="mark:${x.key}" aria-label="Show number ${x.rank} on the resume">${x.rank}</button>` : ""}<em class="${{ High: "late", Medium: "soon" }[x.priority] ?? ""}">${x.priority} priority</em>${x.score === "" ? "" : `<small>Scored ${x.score}/10 by AI</small>`}</div>${x.why && !/^nothing$/i.test(x.why) ? `<p><b>${s.index ? "Why" : "Missing"}:</b> ${esc(x.why)}</p>` : ""}${x.reason ? `<p><b>Why this works better:</b> ${esc(x.reason)}</p>` : ""}<p class="diff">${diff(
             x.before,
             x.after,
           )
@@ -223,7 +309,48 @@ export function createViews(ui) {
         })
         .join("") ||
       `<p>${show === "open" ? "Everything here has been reviewed." : "None yet."}</p>`
-    }</section>`;
+    }</section>${sheet ? "</div>" : ""}`;
+  }
+  // The saved resume, or the reviewed text when that was never saved.
+  function baseText(s, all) {
+    const { resume } = ui.data();
+    return all.some(
+      (x) => x.state === "accepted" || findPassage(resume, x.before, true),
+    )
+      ? resume
+      : JSON.parse(s.messages[1].content).input;
+  }
+  function desk(s, i, changed, open, ready, all) {
+    const fills = open.filter((x) => gap.test(x.after)).length;
+    return `<div class="side"><div class="bar"><div class="switch" role="group" aria-label="Resume view">${[
+      ["", "Your resume"],
+      ["changes", "With changes"],
+    ]
+      .map(
+        ([name, label]) =>
+          `<button type="button" data-do="markup:${name}" aria-pressed="${changed === (name === "changes")}">${label}</button>`,
+      )
+      .join(
+        "",
+      )}</div>${ready.length ? btn("acceptAll", `Accept ${ready.length === 1 ? "1 ready change" : ready.length + " ready changes"}`, "check") : ""}${btn("copySuggested", "Copy new text", "copy", "link")}</div>
+    <div class="desk" data-sheet="${i}">${paper(baseText(s, all), marks(s, i, changed))}</div>
+    <p class="hint">${changed ? "Green is new wording. Everything else is your own." + (fills ? ` ${plural(fills, "change needs", "changes need")} a fact from you, marked in [brackets].` : "") : "Numbers show what to fix first. Red is weakest, green is strong already. Select a mark to see the suggestion."}</p></div>`;
+  }
+  // Openings from a web search. Nothing is saved until someone picks it.
+  function roles(s, i) {
+    const list = openings(s, i).map((x, n) => ({
+      ...x,
+      n,
+      have: ui.known(x),
+    }));
+    if (!list.length) return "";
+    const fresh = list.filter((x) => !x.have);
+    return `<section class="review" aria-label="Roles found"><div class="row"><h2>${plural(list.length, "role")} found</h2>${fresh.length > 1 ? btn("save-roles:" + i, `Save all ${fresh.length}`, "plus") : ""}</div><p class="hint">AI found these on the web. Open a posting to check it is real and still open before you save it.</p>${list
+      .map(
+        (x) =>
+          `<div class="suggestion"><div class="found"><div><b>${esc(x.name)}</b><p>${esc([x.company, place(x), x.posted && "Posted " + x.posted].filter(Boolean).join(" · "))}</p></div><div class="quick">${x.channel ? btn(`role-link:${i}:${x.n}`, "Open posting", "external-link") : ""}${x.have ? btn("show:jobs:" + x.have.id, x.have.status, "check", "link") : btn(`save-role:${i}:${x.n}`, "Save", "plus")}</div></div>${x.channel ? `<small>${esc(new URL(x.channel).hostname.replace(/^www\./, ""))}</small>` : "<small>No link given</small>"}${x.why ? `<p>${esc(x.why)}</p>` : ""}</div>`,
+      )
+      .join("")}</section>`;
   }
 
   // AI activity
@@ -317,7 +444,10 @@ export function createViews(ui) {
     overview,
     place,
     quiet,
+    baseText,
+    marks,
     review,
+    roles,
     summary,
     active,
   };

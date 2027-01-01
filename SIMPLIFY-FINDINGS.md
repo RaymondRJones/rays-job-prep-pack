@@ -4,6 +4,14 @@ Tested December 31, 2026 on Windows at `ce78fcf`, using the real app, a throwawa
 
 **Not tested:** Simplify autofill and submission. Auto mode blocked Claude from starting autofill. No applications were filled in or submitted.
 
+## Official connector
+
+Added later. Simplify's [terms](https://simplify.jobs/terms) forbid automated access to its site, except through features it provides for that. It provides a connector for Claude Code and other agents, so matches, the tracker and Autopilot go through it, and RayJobPrep never reads Simplify's pages. The tool names come from [its setup guide](https://simplify.jobs/mcp/setup.md).
+
+Tested with stand-ins for Simplify and the AI provider: the real Claude Code only ran the tools each step allows. Not tested: signing in, real matches or a real Autopilot application.
+
+Still open: in Chrome, RayJobPrep presses the autofill button of the Simplify extension. Ask Simplify whether its terms allow that before relying on it.
+
 ## Simplify check in Chrome
 
 - The Simplify panel loaded on a live posting opened directly by URL.

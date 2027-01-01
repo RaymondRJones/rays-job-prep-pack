@@ -26,6 +26,8 @@ function workspace(dir) {
   const file = path.join(dir, "workspace.json");
   const previous = path.join(dir, "workspace.previous.json");
   const checkpoint = path.join(dir, "before-restore.rjp");
+  // The original PDF, kept apart so typing does not rewrite it every time.
+  const resume = path.join(dir, "resume.rjp");
   let kept = false;
   function read(name) {
     if (!fs.existsSync(name)) return null;
@@ -48,6 +50,24 @@ function workspace(dir) {
         previous: read(previous),
         canUndoRestore: fs.existsSync(checkpoint),
       };
+    },
+    saveResume(value) {
+      if (value === null) return fs.rmSync(resume, { force: true });
+      const { id, name, bytes } = value;
+      if (
+        typeof id !== "string" ||
+        typeof name !== "string" ||
+        !(bytes instanceof Uint8Array) ||
+        bytes.length > 12000000
+      )
+        throw Error("Invalid resume file.");
+      const data = Buffer.from(bytes).toString("base64");
+      replace(resume, protect(JSON.stringify({ id, name, data })));
+    },
+    loadResume() {
+      if (!fs.existsSync(resume)) return null;
+      const { id, name, data } = decode(fs.readFileSync(resume));
+      return { id, name, bytes: new Uint8Array(Buffer.from(data, "base64")) };
     },
     quarantine() {
       const name = "workspace-damaged-" + Date.now() + ".json";
@@ -81,6 +101,8 @@ function workspace(dir) {
           previous,
           checkpoint,
           checkpoint + ".tmp",
+          resume,
+          resume + ".tmp",
           file + ".tmp",
           previous + ".tmp",
         ].some((x) => path.relative(x, target) === "")

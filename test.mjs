@@ -11,6 +11,10 @@ const bin = path.join(tmp, "bin");
 // When this file exists, the fake Claude answers with its contents.
 const answer = path.join(tmp, "answer.md");
 const cache = path.join(tmp, ".gemini", "tmp");
+// For PROGRESS_name in a request, the fakes write name.0, name.1 and so on as
+// each file appears, and exit after name.end, which holds the exit code.
+const feed = path.join(tmp, "feed");
+fs.mkdirSync(feed);
 fs.mkdirSync(path.join(cache, "existing-project"), { recursive: true });
 fs.mkdirSync(bin);
 fs.writeFileSync(
@@ -26,7 +30,12 @@ if(process.env.RAY_TEST_PRIVATE||Boolean(process.env.GEMINI_API_KEY)!==(name==="
 if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
 if(input.includes("OUTPUT_LIMIT_TEST")){say("x".repeat(4200000));process.exitCode=0;return;}
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
-if(name==="claude")say({is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
+const marks=[...input.matchAll(/PROGRESS_([a-z]+)/g)];
+if(marks.length){const at=require("path").join(${JSON.stringify(feed)},marks.at(-1)[1]+".");
+for(let i=0;;){if(fs.existsSync(at+i)){fs.writeSync(1,fs.readFileSync(at+i));i++}
+else if(fs.existsSync(at+"end")){process.exitCode=+fs.readFileSync(at+"end","utf8");return}
+else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20)}}
+if(name==="claude")say({type:"result",is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
 if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
 if(name==="gemini"){
 const path=require("path");
@@ -88,7 +97,12 @@ const click = (s) =>
     .locator('[data-do="' + s + '"]')
     .first()
     .click();
-const fill = (name, val) => p.locator('[name="' + name + '"]').fill(val);
+const fill = async (name, val) => {
+  // Saved text opens as a preview.
+  const field = p.locator('[name="' + name + '"]');
+  if (await field.isHidden()) await click("editText:" + name);
+  await field.fill(val);
+};
 const submit = () => p.locator("dialog button.primary").click();
 const editRow = async () => {
   await p.locator("button.record b").first().click();
@@ -100,6 +114,270 @@ const pick = async (provider, model) => {
   await p.locator("[name=model]").selectOption(model);
   await submit();
 };
+// What people see while an agent works, from events the test hands out.
+async function progress() {
+  const counts = {};
+  // Files appear whole, so a fake never reads half of one.
+  const put = (name, data) => {
+    fs.writeFileSync(path.join(feed, "new"), data);
+    fs.renameSync(path.join(feed, "new"), path.join(feed, name));
+  };
+  const write = (name, data) => {
+    counts[name] ??= 0;
+    put(name + "." + counts[name]++, data);
+  };
+  const emit = (name, ...events) =>
+    write(name, events.map((e) => JSON.stringify(e) + "\n").join(""));
+  const end = (name, code = 0) => put(name + ".end", String(code));
+  const stream = (event) => ({ type: "stream_event", event });
+  const begin = stream({ type: "message_start" });
+  const words = (text) =>
+    stream({
+      type: "content_block_delta",
+      delta: { type: "text_delta", text },
+    });
+  const search = (query) => ({
+    type: "assistant",
+    message: {
+      content: [{ type: "tool_use", name: "WebSearch", input: { query } }],
+    },
+  });
+  const results = {
+    type: "user",
+    message: { content: [{ type: "tool_result", content: "SECRET PAGE" }] },
+  };
+  const result = (text, is_error = false) => ({
+    type: "result",
+    is_error,
+    result: text,
+  });
+  const ask = async (name) => {
+    await click("nav:AI tools");
+    await click("agent:3");
+    await fill("input", "PROGRESS_" + name);
+    await p.locator("#run .primary").click();
+    await p.locator(".partial").waitFor({ state: "attached" });
+  };
+  const title = p.locator(".pending b"),
+    detail = p.locator(".pending p"),
+    partial = p.locator(".partial article");
+  const shows = (where, text) => where.filter({ hasText: text }).waitFor();
+  const saved = async (name) =>
+    (await stored()).real.history.find((s) =>
+      s.messages[1].content.includes("PROGRESS_" + name),
+    );
+  // Before the first event, and for agents without any, nothing changes.
+  await ask("first");
+  assert.equal(await title.innerText(), "Claude Code is working");
+  assert.match(await detail.innerText(), /^This can take a few minutes/);
+  await p.evaluate(() => {
+    window.spoken = [];
+    new MutationObserver(() =>
+      window.spoken.push(document.querySelector("#announce").textContent),
+    ).observe(document.querySelector("#announce"), { childList: true });
+  });
+  emit("first", begin, search("Acme \uff20news <img src=x>\n\u202e today"));
+  await shows(title, "Searching the web");
+  assert.equal(
+    await detail.innerText(),
+    "Search 1: “Acme @news <img src=x> today”",
+  );
+  // Unknown and broken events are skipped. One event arrives in three parts.
+  write(
+    "first",
+    '{broken\nnull\n[]\n7\n{"type":"stream_event","event":null}\n{"type":"assistant","message":{"content":[null]}}\n\n' +
+      JSON.stringify(
+        stream({ delta: { type: "text_delta", text: { a: 1 } } }),
+      ) +
+      "\n",
+  );
+  emit("first", results);
+  await shows(title, "Reading results");
+  emit("first", search("Acme funding"));
+  await shows(detail, "Search 2: “Acme funding”");
+  await click("nav:History");
+  await shows(
+    p.locator('#rows [data-do^="session:"] p'),
+    "Searching the web for “Acme funding”",
+  );
+  await p.locator("#rows .task").first().locator(".item").click();
+  await shows(detail, "Search 2: “Acme funding”");
+  const split = Buffer.from(
+    JSON.stringify(words("## Café\n\nDraft line one. ")) + "\n",
+  );
+  const middle = split.indexOf(0xc3) + 1;
+  emit("first", results, begin);
+  write("first", split.subarray(0, 20));
+  write("first", split.subarray(20, middle));
+  await p.waitForTimeout(400);
+  assert.equal(await partial.count(), 0);
+  write("first", split.subarray(middle));
+  await shows(partial, "Draft line one.");
+  assert.equal(await partial.locator("h2").innerText(), "Café");
+  assert.equal(await title.innerText(), "Writing the answer");
+  assert.equal(await detail.innerText(), "2 searches so far");
+  // Long text grows below. It moves neither the page nor the focus, keeps
+  // selected text, and a page the agent read cannot add markup or links.
+  await p.locator(".context summary").focus();
+  await p.evaluate(() =>
+    getSelection().selectAllChildren(document.querySelector(".partial p")),
+  );
+  emit(
+    "first",
+    words(
+      "\n\n<img src=x onerror=alert(1)><script>alert(1)</script> [Site](https://evil.example) me\uff20a.co\n\n" +
+        Array.from({ length: 60 }, (_, i) => "Line " + i).join("\n\n"),
+    ),
+  );
+  await shows(partial, "Line 59");
+  assert.match(await partial.innerText(), /Site me@a\.co/);
+  assert.equal(await partial.locator("a, img, script").count(), 0);
+  const view = () =>
+    p.evaluate(() => [
+      document.querySelector("main").scrollTop,
+      document.activeElement.tagName,
+      String(getSelection()).trim(),
+    ]);
+  assert.deepEqual(await view(), [0, "SUMMARY", "Draft line one."]);
+  await p.evaluate(() => (document.querySelector("main").scrollTop = 900));
+  const line = (text) =>
+    p
+      .getByText(text, { exact: true })
+      .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await line("Line 25");
+  emit("first", words("\n\n[Half a link](https://exam"));
+  await shows(partial, "Half a link");
+  assert.doesNotMatch(await partial.innerText(), /exam/);
+  assert.equal(await line("Line 25"), before);
+  assert.deepEqual(await p.evaluate(() => window.spoken), [
+    "Searching the web",
+    "Writing the answer",
+  ]);
+  // Nothing unfinished is saved, even when something else saves.
+  const open = await saved("first");
+  assert.equal(open.messages.length, 2);
+  assert.match(open.error, /Interrupted/);
+  assert.doesNotMatch(JSON.stringify(await stored()), /Draft line|SECRET/);
+  // The saved answer is the agent's final text, not the pieces. The line
+  // being read stays where it is.
+  const final =
+    "Final.\n\n" +
+    Array.from({ length: 60 }, (_, i) => "Line " + i).join("\n\n");
+  emit("first", result(final));
+  end("first");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("first")).messages[2].content, final);
+  assert.equal(await p.locator(".partial, .pending").count(), 0);
+  assert.ok(Math.abs((await line("Line 25")) - before) <= 1);
+  // A reply leaves room below, so its text is visible without scrolling.
+  await fill("answer", "PROGRESS_reply");
+  await p.locator("#reply .primary").click();
+  await p.locator(".partial").waitFor({ state: "attached" });
+  const at = await p.evaluate(() => document.querySelector("main").scrollTop);
+  emit("reply", begin, words("A reply"));
+  await shows(partial, "A reply");
+  assert.ok(
+    await partial.evaluate(
+      (el) => el.getBoundingClientRect().bottom < innerHeight,
+    ),
+  );
+  assert.equal(
+    await p.evaluate(() => document.querySelector("main").scrollTop),
+    at,
+  );
+  // Stopping drops the text at once, and late events change nothing.
+  emit("reply", words(" that is never finished"));
+  await shows(partial, "never finished");
+  const stopped = Date.now();
+  await click("stop");
+  await p.locator(".failed").getByText("Stopped", { exact: true }).waitFor();
+  assert.ok(Date.now() - stopped < 5000);
+  assert.equal(await p.locator(".partial").count(), 0);
+  assert.equal((await saved("first")).messages.length, 4);
+  assert.doesNotMatch(JSON.stringify(await stored()), /never finished/);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, "agent-sessions")), []);
+  // A failure partway shows the error, without the text so far.
+  await ask("failing");
+  emit("failing", begin, words("Half an answer"));
+  await shows(partial, "Half an answer");
+  emit("failing", result("Usage limit reached", true));
+  end("failing", 1);
+  await p.locator(".failed").getByText("Usage limit reached").waitFor();
+  assert.equal(await p.getByText("Half an answer").count(), 0);
+  assert.doesNotMatch(JSON.stringify(await stored()), /Half an answer/);
+  // So does a program that ends without a result.
+  await ask("crash");
+  emit("crash", begin, words("Cut off"));
+  await shows(partial, "Cut off");
+  end("crash", 1);
+  await p.locator(".failed").getByText("returned no answer").waitFor();
+  assert.equal((await saved("crash")).messages.length, 2);
+  // Sessions running together keep their own progress.
+  await ask("one");
+  await ask("two");
+  emit("one", begin, words("Text of one"));
+  emit("two", begin, search("only two"));
+  await shows(title, "Searching the web");
+  assert.equal(await partial.count(), 0);
+  await click("nav:History");
+  const rows = p.locator("#rows .task .item p");
+  await shows(rows, "Searching the web for “only two”");
+  await shows(rows, "Writing the answer");
+  await rows.filter({ hasText: "Writing the answer" }).click();
+  await shows(partial, "Text of one");
+  emit("two", result("Answer two"));
+  end("two");
+  await p.locator("output").getByText("is ready").waitFor();
+  assert.equal(await partial.innerText(), "Text of one");
+  emit("one", result("Answer one"));
+  end("one");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("one")).messages[2].content, "Answer one");
+  assert.equal((await saved("two")).messages[2].content, "Answer two");
+  // Codex names a search after it ran, and sends its answer in one piece.
+  await click("config");
+  await pick("Codex", "gpt-test");
+  await ask("codex");
+  const item = (type, item) => ({ type: "item." + type, item });
+  const note = { type: "agent_message", text: "I will search first." };
+  emit("codex", { type: "turn.started" }, item("completed", note));
+  await shows(partial, "I will search first.");
+  emit("codex", item("started", { type: "web_search", query: "" }));
+  await shows(title, "Searching the web");
+  assert.equal(await partial.count(), 0);
+  emit(
+    "codex",
+    item("completed", {
+      type: "web_search",
+      query: "Acme",
+      action: { type: "search", query: "Acme" },
+      results: [{ snippet: "SECRET PAGE" }],
+    }),
+  );
+  await shows(detail, "Search 1: “Acme”");
+  assert.equal(await title.innerText(), "Reading results");
+  emit("codex", item("completed", { type: "agent_message", text: "Done" }));
+  await shows(partial, "Done");
+  emit("codex", { type: "turn.completed" });
+  end("codex");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("codex")).messages[2].content, "Done");
+  // Gemini answers in one piece and keeps the plain spinner and timer.
+  await click("config");
+  await pick("Gemini", "gemini-test");
+  await ask("gemini");
+  write("gemini", "{");
+  await p.waitForTimeout(500);
+  assert.equal(await title.innerText(), "Gemini is working");
+  assert.match(await detail.innerText(), /^This can take a few minutes/);
+  assert.match(await p.locator(".pending time").innerText(), /^0:0\d$/);
+  write("gemini", '"response":"Hello"}');
+  end("gemini");
+  await p.locator("#reply").waitFor();
+  assert.equal((await saved("gemini")).messages[2].content, "Hello");
+  await click("config");
+  await pick("Claude Code", "sonnet");
+}
 try {
   const file = path.join(tmp, "workspace.json");
   const previous = path.join(tmp, "workspace.previous.json");
@@ -181,8 +459,290 @@ try {
   await click("nav:Overview");
   await click("nav:Profile");
   assert.match(await p.locator("[name=resume]").inputValue(), /Engineer/);
+  // A file with real layout: bullets wrap, columns line up, links are hidden.
+  const sheet = await app.evaluate(async ({ BrowserWindow }) => {
+    const win = new BrowserWindow({ show: false });
+    await win.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          '<body style="font:14px Arial;width:600px"><h1>Jane Doe</h1><p><a href="https://www.linkedin.com/in/jane-doe-42?trk=x">LinkedIn</a></p><h2>EXPERIENCE</h2><div style="display:flex;justify-content:space-between"><span>Engineer, Acme</span><span>2021 to 2024</span></div><div style="display:flex;gap:12px"><span>•</span><span>Led the migration of fourteen services to Kubernetes and cut the deploy time of every team from forty minutes to six</span></div><div style="display:flex;gap:12px"><span>•</span><span>Wrote runbooks</span></div></body>',
+        ),
+    );
+    const bytes = Array.from(await win.webContents.printToPDF({}));
+    win.destroy();
+    return bytes;
+  });
+  await p.locator("#file").setInputFiles({
+    name: "layout.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(sheet),
+  });
+  await p.getByText("and your LinkedIn link").waitFor();
+  const imported = await p.locator("[name=resume]").inputValue();
+  assert.match(imported, /^Jane Doe\n/);
+  assert.match(imported, /\nEngineer, Acme\t2021 to 2024\n/);
+  assert.match(
+    imported,
+    /^- Led the migration of fourteen services to Kubernetes and cut the deploy time of every team from forty minutes to six$/m,
+  );
+  assert.match(imported, /^- Wrote runbooks$/m);
+  assert.equal(
+    await p.locator("[name=linkedin]").inputValue(),
+    "https://www.linkedin.com/in/jane-doe-42/",
+  );
+  // The text version shows briefly, then the real page takes its place.
+  await p.locator(".desk .leaf canvas").first().waitFor();
+  const preview = await p.evaluate(async (text) => {
+    const { readable } = await import("./resume.js");
+    const el = document.createElement("div");
+    el.innerHTML = readable(text, (s) => s);
+    return [
+      el.querySelectorAll("li").length,
+      el.querySelector("h3")?.textContent,
+    ];
+  }, imported);
+  assert.deepEqual(preview, [2, "EXPERIENCE"]);
+  await p.screenshot({ path: path.join(tmp, "profile.png") });
+  // Word keeps bullets as settings and links in a separate file.
+  await p.locator("#file").setInputFiles({
+    name: "list.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from(
+      zipSync({
+        "word/document.xml": strToU8(
+          '<w:document xmlns:w="urn:w"><w:p><w:t>Engineer</w:t></w:p><w:p><w:pPr><w:numPr/></w:pPr><w:t>Built billing</w:t></w:p></w:document>',
+        ),
+        "word/_rels/document.xml.rels": strToU8(
+          '<Relationships><Relationship Target="https://linkedin.com/in/other"/></Relationships>',
+        ),
+      }),
+    ),
+  });
+  await p.waitForFunction(
+    () =>
+      document.querySelector("[name=resume]").value ===
+      "Engineer\n- Built billing",
+  );
+  // A link that is already there is kept.
+  assert.match(await p.locator("[name=linkedin]").inputValue(), /jane-doe-42/);
+  // Saving the resume moves on to the agent, then to finding roles.
   await p.locator("#profile .primary").click();
-  await click("nav:Overview");
+  await p.locator("dialog [name=provider]").first().waitFor();
+  assert.equal(await p.locator("[name=model]").inputValue(), "sonnet");
+  assert.doesNotMatch(await p.locator("[name=model]").innerText(), /Default/);
+  await submit();
+  await p.getByRole("heading", { name: "Find roles", level: 1 }).waitFor();
+  assert.match(
+    await p.locator("aside .model").innerText(),
+    /Claude Code · Sonnet/,
+  );
+  await fill("target", "Platform Engineer");
+  await fill("input", "Remote in the US");
+  await p.screenshot({ path: path.join(tmp, "find.png") });
+  fs.writeFileSync(
+    answer,
+    "I searched for remote platform roles.\n\n| Role | Company | Location | Pay | Posted | Link | Why it fits |\n|---|---|---|---|---|---|---|\n| Platform Engineer | Globex | Remote | Unknown | Dec 20 | [Posting](https://jobs.example.com/globex/7) | Same stack |\n| SRE | Initech | Austin | $150k | Unknown | https://jobs.example.com/initech/9 | On-call work |\n| Ghost | Nowhere | Unknown | Unknown | Unknown | [x](javascript:alert(1)) | None |",
+  );
+  await p.locator("#run .primary").click();
+  await p.getByText("3 roles found").waitFor();
+  await p.screenshot({ path: path.join(tmp, "roles.png") });
+  const search = requests().at(-1);
+  assert.match(
+    search.args.join(" "),
+    /--tools WebSearch --allowedTools WebSearch --safe-mode/,
+  );
+  assert.match(search.input, /Platform Engineer/);
+  // Nothing personal goes along with a web search.
+  assert.doesNotMatch(search.input, /Built billing|jane-doe/);
+  assert.equal(await p.locator('[data-do^="role-link:"]').count(), 2);
+  await click("save-role:2:0");
+  await p.getByText("Platform Engineer at Globex saved").waitFor();
+  assert.equal(await p.locator('[data-do^="save-role:"]').count(), 2);
+  const [saved1] = (await stored()).real.jobs;
+  assert.equal(saved1.status, "Saved");
+  assert.equal(saved1.channel, "https://jobs.example.com/globex/7");
+  assert.equal(saved1.pay, "");
+  assert.equal(saved1.notes, "");
+  await click("save-roles:2");
+  assert.equal((await stored()).real.jobs.length, 3);
+  await click("undo:1");
+  assert.equal((await stored()).real.jobs.length, 1);
+  // Research sends the company and only the text on the form.
+  await p.locator('[data-do^="show:jobs:"]').click();
+  await p.locator('#pane [data-do^="apply:"]').waitFor();
+  await p.locator('#pane [data-do^="prepare:"]').click();
+  await fill("input", "Public posting text");
+  fs.writeFileSync(
+    answer,
+    "Globex builds rockets. It raised money in May.\n\n## Cheat sheet\n\n- Sells rockets ([Globex blog](https://globex.example.com/blog), May 2026)\n- Bad [link](javascript:alert(1))",
+  );
+  await p.locator("#run .primary").click();
+  await p.locator("article a[href]").waitFor();
+  await p.screenshot({ path: path.join(tmp, "research.png") });
+  const research = requests().at(-1);
+  assert.match(research.args.join(" "), /--tools WebSearch/);
+  assert.match(research.input, /Globex[^]*Public posting text/);
+  assert.doesNotMatch(research.input, /Built billing|jane-doe/);
+  assert.equal(await p.locator("article a[href]").count(), 1);
+  await app.evaluate(({ shell }) => {
+    globalThis.opened = [];
+    shell.openExternal = async (url) => opened.push(url);
+  });
+  await p.locator("article a[href]").click();
+  assert.deepEqual(await app.evaluate(() => opened), [
+    "https://globex.example.com/blog",
+  ]);
+  await click("nav:Applications");
+  await p.locator("button.record b").first().click();
+  await p
+    .locator("#pane")
+    .getByText("Globex builds rockets.")
+    .first()
+    .waitFor();
+  await p.screenshot({ path: path.join(tmp, "pane.png") });
+  // The answer becomes a cheat sheet that shows which facts lack a source.
+  const year = new Date().getFullYear();
+  fs.writeFileSync(
+    answer,
+    `Globex builds rockets for small satellites.
+
+## At a glance
+- **Product:** Reusable rockets [Globex, March ${year}](https://blog.globex.com/rockets)
+- **Customers:** Forty operators
+- **Funding:** Raised $5M [Old News, 2019](https://news.example.com/a)
+- **Size:** 90 people [Directory, date unknown](https://directory.example.com/globex)
+- **Competitors:** Unknown
+
+## Recent news
+- **May:** Opened a test site [Globex, January ${year}](https://globex.com/site)
+
+## Questions to ask
+- How has the test site changed your work?
+
+Sources:
+- [Globex](https://globex.com/repeated)`,
+  );
+  await p.locator('#pane [data-do^="prepare:"]').click();
+  await p.locator("#run .primary").click();
+  const cheat = p.locator(".brief");
+  await cheat.waitFor();
+  const shownSheet = await cheat.innerText();
+  assert.match(
+    shownSheet,
+    /5 facts: 2 link to Globex's own site, 1 has no source, 1 has no date, 1 is over 18 months old/,
+  );
+  assert.match(shownSheet, /Forty operators\s*No source/);
+  assert.match(shownSheet, /From 2019/);
+  assert.equal(await cheat.locator('a[href*="repeated"]').count(), 0);
+  await p.screenshot({ path: path.join(tmp, "cheat-sheet.png") });
+  // With nobody at the company yet, writing starts with a linked contact.
+  await p.locator('[data-do^="reach:"]').click();
+  assert.equal(await p.locator("dialog [name=company]").inputValue(), "Globex");
+  await fill("name", "Kim");
+  await fill("notes", "Met at a meetup");
+  await submit();
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').first().click();
+  await p.locator('[data-do^="reach:"]').click();
+  const draft = await p.locator("#run textarea").inputValue();
+  // Only facts with a dated source are suggested for a message.
+  assert.match(draft, /^Kim at Globex\nMet at a meetup\n\nAbout Globex/);
+  assert.match(draft, /Globex builds rockets/);
+  assert.match(draft, /- May: Opened a test site$/);
+  assert.doesNotMatch(draft, /Forty|https?:/);
+  const checks = await p.evaluate(async () => {
+    const m = await import("./research.js");
+    const message = (content) => ({ role: "assistant", content });
+    return {
+      own: [
+        ["blog.acme.com", "Acme, Inc."],
+        ["acme.co.uk", "Acme"],
+        ["acme.jobs.com", "Acme"],
+        ["notacme.com", "Acme"],
+      ].map(([host, name]) => m.ownSite(host, name)),
+      // An unexpected section must not disappear.
+      other: m.brief(
+        message(
+          "Hi\n\n## At a glance\n- a\n\n## Recent news\n- b\n\n## Salary\n- c",
+        ),
+        "Acme",
+      ),
+      plain: m.brief(message("Just text"), "Acme"),
+    };
+  });
+  assert.deepEqual(checks, {
+    own: [true, true, false, false],
+    other: null,
+    plain: null,
+  });
+  await click("nav:Outreach");
+  await p.locator("button.record b").click();
+  await p.locator('#pane [data-do^="edit:"]').click();
+  await p.locator('[data-do^="delete:people"]').click();
+  await submit();
+  // A review builds the whole resume, with the reason for each change.
+  fs.writeFileSync(
+    answer,
+    "Good start.\n\n| Bullet | Score | What is missing | Rewrite | Reason |\n|---|---|---|---|---|\n| Built billing | 4 | Result | Built the billing service for the whole company | Shows ownership |",
+  );
+  await click("nav:AI tools");
+  await click("agent:0");
+  assert.equal(await p.locator("#run .paper li").innerText(), "Built billing");
+  await p.locator("#run .primary").click();
+  await p.getByText("Why this works better:").waitFor();
+  await click("markup:changes");
+  assert.match(
+    await p.locator(".desk .paper").innerText(),
+    /^Engineer\s+1\s*Built the billing service for the whole company$/,
+  );
+  await click("copySuggested");
+  await p.getByText("Resume copied").waitFor();
+  await click("acceptAll");
+  await p.getByText("1 change accepted").waitFor();
+  const kept = async () => (await stored()).real.resume;
+  assert.equal(
+    await kept(),
+    "Engineer\n- Built the billing service for the whole company",
+  );
+  await click("undo");
+  assert.equal(await kept(), "Engineer\n- Built billing");
+  // The interview tools are gone, company research took their place.
+  await click("nav:AI tools");
+  await p.screenshot({ path: path.join(tmp, "tools.png") });
+  for (const i of [2, 4, 5])
+    assert.equal(await p.locator(`main [data-do="agent:${i}"]`).count(), 0);
+  await p.keyboard.press("Control+k");
+  await p.locator("#find").fill("mock interview");
+  await p.getByText("No matches.").waitFor();
+  await p.keyboard.press("Escape");
+  // A backup with the new fields and sessions restores.
+  const exported = await stored();
+  assert.equal(
+    await p.evaluate(
+      async ({ config, real }) => {
+        const { validateBackup } = await import("./backup.js");
+        try {
+          validateBackup({ config, real });
+          return "ok";
+        } catch (e) {
+          return e.message;
+        }
+      },
+      { config: exported.config, real: exported.real },
+    ),
+    "ok",
+  );
+  // The rest of this test starts from an empty workspace.
+  fs.rmSync(answer);
+  await p.evaluate(async () => {
+    const { current } = await api.load();
+    Object.assign(current.real, { jobs: [], history: [], drafts: {} });
+    await api.save(current);
+  });
+  await app.close();
+  fs.rmSync(log);
+  await launch();
   await click("demo");
   await p.screenshot({ path: path.join(tmp, "sample.png") });
   assert.equal(await p.locator(".stat strong").first().innerText(), "24");
@@ -208,12 +768,12 @@ try {
   await click("config");
   await pick("Claude Code", "sonnet");
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   await fill("input", "Behavioral practice");
   await p.locator("#run select").selectOption({ index: 1 });
   await click("nav:Overview");
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   assert.equal(
     await p.locator("#run textarea").inputValue(),
     "Behavioral practice",
@@ -244,7 +804,7 @@ try {
   );
   await click("config");
   await p.locator('[name=provider][value="Codex"]').check();
-  assert.equal(await p.locator("[name=model] option").count(), 2);
+  assert.equal(await p.locator("[name=model] option").count(), 1);
   await pick("Codex", "gpt-test");
   await click("nav:Overview");
   await click("nav:AI tools");
@@ -492,6 +1052,16 @@ try {
   await editRow();
   assert.ok(!(await p.locator("#edited").isVisible()));
   await click("close");
+  // The profile opens in Chrome, where LinkedIn is already signed in.
+  await click("nav:Profile");
+  await fill("linkedin", "linkedin.com/in/jane-doe?trk=mail");
+  await click("linkedin");
+  await p.waitForTimeout(200);
+  assert.equal(
+    await app.evaluate(() => globalThis.chromeLaunch.args.at(-1)),
+    "https://www.linkedin.com/in/jane-doe/",
+  );
+  await click("revert");
   // A session ID must never become a path outside its own folder.
   assert.deepEqual(
     await p.evaluate(() => api.model({ provider: "Codex" }, "../..", [])),
@@ -616,6 +1186,12 @@ try {
     /High priority/,
   );
   assert.ok((await p.locator(".diff del").count()) > 0);
+  await click("markup:changes");
+  assert.equal(await p.locator(".paper .region").count(), 4);
+  assert.ok((await p.locator(".paper mark").count()) > 2);
+  assert.equal(await p.locator('[data-do="acceptAll"]').count(), 0);
+  await p.screenshot({ path: path.join(tmp, "suggested-sample.png") });
+  await click("review:open");
   await click("accept:2.0");
   await submit();
   assert.ok(await p.locator("dialog").isVisible());
@@ -982,7 +1558,7 @@ try {
   assert.equal((await find("people", 4)).job, uuid(1));
   // A session can be stopped from the activity list.
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   await fill("input", "SLOW_TEST");
   await p.locator("#run .primary").click();
   await click("nav:History");
@@ -1111,6 +1687,7 @@ try {
     passages: [null, 11, null],
     plain: 0,
   });
+  await progress();
   await click("nav:Applications");
   await row(2).click();
   // A narrow window keeps every page inside its width.
