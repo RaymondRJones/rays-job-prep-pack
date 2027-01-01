@@ -91,7 +91,7 @@ All done:
 
 - **Fixed:** no follow-up was set when Claude submitted an application. One is now set for a week later, as when confirming by hand.
 - **Fixed:** signing in to Simplify failed on Macs, because the sign-in command needs a terminal.
-- **Limits of #5:** the app shows what it used, not what is left of a plan. Work stopped early is not counted.
+- **Added to #5:** what is left of a Claude or Codex plan, as the agents report it. Work stopped early is not counted in the app's own totals.
 
 ## Suggested order
 

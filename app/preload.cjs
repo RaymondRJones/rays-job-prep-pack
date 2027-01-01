@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("api", {
       "beforeRestore",
       "open",
       "agents",
+      "planLeft",
       "model",
       "cancel",
       "notify",
