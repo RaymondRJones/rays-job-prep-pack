@@ -217,8 +217,18 @@ try {
     await p.locator("[name=linkedin]").inputValue(),
     "https://www.linkedin.com/in/jane-doe-42/",
   );
-  assert.equal(await p.locator(".paper li").count(), 2);
-  assert.equal(await p.locator(".paper h3").innerText(), "EXPERIENCE");
+  // The text version shows briefly, then the real page takes its place.
+  await p.locator(".desk .leaf canvas").first().waitFor();
+  const preview = await p.evaluate(async (text) => {
+    const { readable } = await import("./resume.js");
+    const el = document.createElement("div");
+    el.innerHTML = readable(text, (s) => s);
+    return [
+      el.querySelectorAll("li").length,
+      el.querySelector("h3")?.textContent,
+    ];
+  }, imported);
+  assert.deepEqual(preview, [2, "EXPERIENCE"]);
   await p.screenshot({ path: path.join(tmp, "profile.png") });
   // Word keeps bullets as settings and links in a separate file.
   await p.locator("#file").setInputFiles({
