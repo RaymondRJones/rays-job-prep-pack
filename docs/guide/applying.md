@@ -21,9 +21,15 @@ Approved answers are saved for next time. Answers to open-ended or company-speci
 
 On Simplify's first data collection question, RayJobPrep chooses **Essentials only**. It works without Simplify too, using only saved and suggested answers. **Open in my everyday Chrome instead** just opens the link and saves the role. If the app cannot confirm a submission, **Overview** keeps asking **Did you submit?** until you answer.
 
+## Seeing what Claude does
+
+While an application is filled in, **Apply** shows the page in Chrome. The picture changes each time Claude looks at the page, so it is not a live video. Below the job it names the Chrome in use. Before you approve, **The form in Chrome** shows the filled-in form from top to bottom.
+
+If Claude can only reach Chrome on another computer, RayJobPrep stops before opening a page there and says which one it was. Open Chrome on this computer, check that the Claude extension is signed in there, and choose **Try again**.
+
 ## What was sent
 
-An applied role shows **What you sent**: every answer and where it came from, what was agreed to, the steps Claude took and the resume you had saved that day. The resume file itself is attached by Simplify or the form, so it can differ. If you finish a form yourself in Chrome, RayJobPrep keeps what it filled in and says that your later changes are not shown. Applications opened in Chrome without Claude have no such record.
+An applied role shows **What you sent**: screenshots of the form right before it was sent and of the page that followed, every answer and where it came from, what was agreed to, the steps Claude took and the resume you had saved that day. The resume file itself is attached by Simplify or the form, so it can differ. If you finish a form yourself in Chrome, RayJobPrep keeps what it filled in and says that your later changes are not shown. Applications opened in Chrome without Claude have no such record.
 
 A follow-up is set for a week after an application is sent, unless the role already has a later next step.
 

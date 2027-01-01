@@ -178,7 +178,14 @@ export function validateBackup(v) {
   }
 }
 function sent(v) {
-  fields(v, ["at", "confirmed", "answers", "agreed", "steps", "resume"]);
+  fields(v, [
+    ...["at", "confirmed", "answers", "agreed", "steps", "resume"],
+    "shots",
+  ]);
+  check(
+    v.shots === undefined ||
+      (Number.isInteger(v.shots) && v.shots > 0 && v.shots <= 16),
+  );
   check(date(v.at) && typeof v.confirmed === "boolean" && text(v.resume));
   check(Array.isArray(v.answers) && v.answers.length <= 2000);
   for (const a of v.answers) {

@@ -757,6 +757,45 @@ aside > .lock {
   flex: none;
   color: var(--green);
 }
+.live {
+  margin: 16px 0 0;
+}
+.live img,
+.shots img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.live figcaption,
+.shots figcaption {
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+.shots {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.shots figure {
+  flex: 0 0 92%;
+  margin: 0;
+  scroll-snap-align: start;
+}
+.shots figure:only-child {
+  flex-basis: 100%;
+}
+/* Lists that scroll by themselves would shrink to nothing in a full dialog. */
+.body > .shots,
+.body > .names {
+  flex: none;
+}
+/* Wide enough to read the form. */
+dialog:has(.shots, #sent-shots) {
+  width: min(860px, 94vw);
+}
 .sent-answers small {
   display: block;
 }
