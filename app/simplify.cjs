@@ -4,7 +4,7 @@
 const fs = require("node:fs"),
   path = require("node:path");
 const { spawn } = require("node:child_process");
-const { environment, find, run, lines } = require("./agents.cjs");
+const { claudeModel, environment, find, run, lines } = require("./agents.cjs");
 
 const server = "https://mcp.simplify.jobs/mcp";
 const tool = (name) => "mcp__simplify__" + name;
@@ -261,7 +261,7 @@ async function ask(step, input, config, cwd, signal) {
       ...["--restricted", "--allowedTools", tools.join(",")],
       ...["--strict-mcp-config", "--mcp-config", "simplify.json"],
       ...["--no-session-persistence", "--system-prompt-file", "system.md"],
-      ...["--model", model || "sonnet"],
+      ...["--model", model || claudeModel],
     ],
     { input: ask(input), cwd, signal, timeout: 600000 },
   ).catch((e) => ({ out: "", err: "", stopped: e.message }));

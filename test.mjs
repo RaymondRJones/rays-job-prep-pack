@@ -376,7 +376,7 @@ async function progress() {
   await p.locator("#reply").waitFor();
   assert.equal((await saved("gemini")).messages[2].content, "Hello");
   await click("config");
-  await pick("Claude Code", "sonnet");
+  await pick("Claude Code", "claude-sonnet-5-5");
 }
 try {
   const file = path.join(tmp, "workspace.json");
@@ -529,13 +529,16 @@ try {
   // Saving the resume moves on to the agent, then to finding roles.
   await p.locator("#profile .primary").click();
   await p.locator("dialog [name=provider]").first().waitFor();
-  assert.equal(await p.locator("[name=model]").inputValue(), "sonnet");
+  assert.equal(
+    await p.locator("[name=model]").inputValue(),
+    "claude-sonnet-5-5",
+  );
   assert.doesNotMatch(await p.locator("[name=model]").innerText(), /Default/);
   await submit();
   await p.getByRole("heading", { name: "Find roles", level: 1 }).waitFor();
   assert.match(
     await p.locator("aside .model").innerText(),
-    /Claude Code · Sonnet/,
+    /Claude Code · Sonnet 5\.5/,
   );
   await fill("target", "Platform Engineer");
   await fill("input", "Remote in the US");
@@ -766,7 +769,7 @@ Sources:
   await click("nav:Overview");
   assert.equal(await p.locator(".remind").count(), 2);
   await click("config");
-  await pick("Claude Code", "sonnet");
+  await pick("Claude Code", "claude-sonnet-5-5");
   await click("nav:AI tools");
   await click("agent:3");
   await fill("input", "Behavioral practice");
@@ -785,7 +788,7 @@ Sources:
   assert.equal(requests()[0].name, "claude");
   assert.match(
     requests()[0].args.join(" "),
-    /--tools {2}--safe-mode.*--model sonnet/,
+    /--tools {2}--safe-mode.*--model claude-sonnet-5-5/,
   );
   await click("copy");
   await p.getByText("Copied response").waitFor();
@@ -914,7 +917,7 @@ Sources:
   await click("testAgent");
   await p.getByText(/responded successfully/).waitFor();
   assert.equal(requests().at(-1).input, "Reply with OK.");
-  await pick("Claude Code", "sonnet");
+  await pick("Claude Code", "claude-sonnet-5-5");
   await p.locator("#reply .primary").click();
   await p.getByText("Share conversation with Claude Code?").waitFor();
   await submit();
@@ -1617,7 +1620,7 @@ Sources:
     (await p.getByText("Not started, because the session before").count()) > 0,
   );
   await click("config");
-  await pick("Claude Code", "sonnet");
+  await pick("Claude Code", "claude-sonnet-5-5");
   // Due steps are announced once a day, only behind other windows, by count.
   await app.evaluate(({ ipcMain }) => {
     globalThis.notes = [];

@@ -36,6 +36,8 @@ const disarm = (text) => text.replaceAll("@", "\uff20");
 const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
 // Web search is only on for tools that send no resume, contacts or profile.
+// Used when nobody chose a Claude model.
+const claudeModel = "claude-sonnet-5-5";
 const providers = {
   "Claude Code": {
     bin: "claude",
@@ -81,10 +83,14 @@ const providers = {
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
     // The first model is the suggested one. Every plan includes Sonnet.
     models: async () =>
-      ["Sonnet", "Opus", "Haiku", "Fable"].map((name) => ({
-        id: name.toLowerCase(),
-        name: name + " (latest)",
-      })),
+      // Exact versions, so people know which one runs. Claude Code cannot list
+      // them, so update these when new ones come out.
+      [
+        { id: claudeModel, name: "Claude Sonnet 5.5" },
+        { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+        { id: "claude-fable-5-1", name: "Claude Fable 5.1" },
+      ],
   },
   Codex: {
     bin: "codex",
@@ -482,4 +488,13 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask, environment, launch, find, run, lines };
+module.exports = {
+  claudeModel,
+  status,
+  ask,
+  environment,
+  launch,
+  find,
+  run,
+  lines,
+};

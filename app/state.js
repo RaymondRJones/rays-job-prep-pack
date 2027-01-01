@@ -5,13 +5,33 @@ import { $, main } from "./dom.js";
 import { problem } from "./messages.js";
 
 const providers = ["Claude Code", "Codex", "Gemini"];
+// Earlier versions saved a short name that could mean a different model later.
+const exact = {
+  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-5",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-1",
+};
 const agentConfig = (c) =>
   providers.includes(c?.provider)
-    ? { provider: c.provider, model: c.model || "" }
+    ? {
+        provider: c.provider,
+        model:
+          (c.provider === "Claude Code" && exact[c.model]) || c.model || "",
+      }
     : { provider: "", model: "" };
-// Claude models are short names such as "sonnet".
-export const modelName = (id) =>
-  /^[a-z]+$/.test(id) ? id[0].toUpperCase() + id.slice(1) : id;
+// "claude-sonnet-5-5" reads as "Sonnet 5.5". Old sessions may say "sonnet".
+export const modelName = (id) => {
+  const [, name, version = ""] =
+    /^claude-([a-z]+)((?:-\d{1,2}){1,2})$/.exec(id) ??
+    /^([a-z]+)$/.exec(id) ??
+    [];
+  return name
+    ? name[0].toUpperCase() +
+        name.slice(1) +
+        version.replace("-", " ").replace("-", ".")
+    : id;
+};
 export const agentName = (c) =>
   c.provider
     ? c.provider + (c.model ? " · " + modelName(c.model) : "")

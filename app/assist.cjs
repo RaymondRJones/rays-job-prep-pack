@@ -3,7 +3,7 @@
 // One process stays open per application, so it can ask and then submit.
 const fs = require("node:fs"),
   path = require("node:path");
-const { find, launch } = require("./agents.cjs");
+const { claudeModel, find, launch } = require("./agents.cjs");
 
 const browser = [
   "tabs_context_mcp",
@@ -140,7 +140,12 @@ function assistant(root, send) {
         "--allowedTools",
         [...browser, ...(search ? ["WebSearch"] : [])].join(","),
         ...["--strict-mcp-config", "--no-session-persistence"],
-        ...["--system-prompt-file", "system.md", "--model", model || "sonnet"],
+        ...[
+          "--system-prompt-file",
+          "system.md",
+          "--model",
+          model || claudeModel,
+        ],
       ],
       cwd,
     );
