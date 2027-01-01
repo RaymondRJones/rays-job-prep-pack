@@ -1,5 +1,6 @@
 // Opening a job to apply, and asking whether it was submitted.
 import { day } from "./data.js";
+import { onSimplify } from "./records.js";
 import { on } from "./actions.js";
 import { $, btn, dialog, esc, field, link } from "./dom.js";
 import { hide, modal, problem } from "./messages.js";
@@ -93,6 +94,8 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
         // The record exists now, so a later save must not add it again.
         edit("jobs", job.id);
       }
+      // Simplify's own pages are for the person, not for automation.
+      if (onSimplify(job.channel)) return openLink(k, job.id, true);
       applying.begin({ ...job, url: link(k, job.channel) });
     },
     applySetup() {
@@ -113,4 +116,5 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
     simplify: (k, id) => openLink(k, id, true),
     open: (k, id) => openLink(k, id),
   });
+  return { everyday: (id) => openLink("jobs", id, true) };
 }

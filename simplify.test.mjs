@@ -28,7 +28,10 @@ if(a==="auth status")say({loggedIn:true});
 else if(a==="mcp get simplify"){if(w.link==="missing"){console.error("No MCP server found");process.exit(1)}
 say("simplify:\\n  Status: "+(w.link==="connected"?"✔ Connected":"! Needs authentication")+"\\n  URL: https://mcp.simplify.jobs/mcp")}
 else if(a.startsWith("mcp add")){note({add:args});put({link:"signin"})}
-else if(a.startsWith("mcp login")){note({login:args});put({link:"connected"})}
+else if(a.startsWith("mcp login")){
+// The real one refuses to sign in without a terminal.
+if(!process.stdin.isTTY){note({refused:args});process.exit(1)}
+note({login:args});put({link:"connected"});setTimeout(()=>{},60000)}
 else if(fs.existsSync("simplify.json")){const input=fs.readFileSync(0,"utf8");
 const config=JSON.parse(fs.readFileSync("simplify.json","utf8"));
 note({tools:args[args.indexOf("--allowedTools")+1],args:a,input,url:config.mcpServers.simplify.url});
@@ -38,13 +41,7 @@ if(out!==undefined)say({type:"user",message:{content:[{type:"tool_result",tool_u
 const end=(v)=>say({type:"result",subtype:"success",is_error:false,result:"Here it is:\\n\`\`\`json\\n"+JSON.stringify(v)+"\\n\`\`\`"});
 if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
 else if(input.includes("Job Tracker"))end(w.tracker);
-else if(input.includes("get_auto_apply_credits")){use("get_auto_apply_settings",{},"Tailor resume: on");end(w.ready)}
-else if(/^I confirmed/.test(input)){const id=input.match(/job ID "([^"]+)"/)[1],r=w.apply[id];
-if(r==="refused")return say({type:"result",is_error:true,result:"Daily limit reached"});
-use("auto_apply_to_job",{job_id:id});
-if(r==="crash")process.exit(1);
-end(r)}
-else if(input.includes("get_application_status"))end(w.status)}
+else process.exit(1)}
 else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false,result:w.review})}`,
 );
 const windows = process.platform === "win32";
@@ -81,6 +78,18 @@ const launch = async () => {
   await p.waitForSelector("nav .active");
   // Links are recorded instead of opened.
   await app.evaluate(({ shell }) => {
+    globalThis.chromeTabs = [];
+    const child = process.getBuiltinModule("node:child_process"),
+      { spawn } = child;
+    child.spawn = (file, args, options) => {
+      if (!/chrome\.exe$|^\/usr\/bin\/open$/.test(file))
+        return spawn(file, args, options);
+      chromeTabs.push(args.at(-1));
+      return spawn(process.execPath, ["-e", "0"], {
+        ...options,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      });
+    };
     globalThis.opened = [];
     shell.openExternal = async (url) => opened.push(url);
   });
@@ -90,7 +99,8 @@ const jobs = () =>
   p.evaluate(() => api.load().then((v) => v.current.real.jobs));
 const shot = (name) => p.screenshot({ path: path.join(tmp, name + ".png") });
 const row = (text) => p.locator(".job", { hasText: text }).first();
-const link = (n) => "https://jobs.example.com/" + n;
+const link = (n) => "https://simplify.jobs/p/" + n + "?utm_source=claude";
+const tabs = () => app.evaluate(() => chromeTabs);
 try {
   await launch();
   await click("config");
@@ -100,12 +110,15 @@ try {
   // Connecting adds the official server once, signs in, then brings in jobs.
   set({
     matches: [
-      ["j1", "Platform Engineer", "Globex", true],
-      ["j2", "Backend Engineer", "Initech", true],
-      ["j3", "Site Reliability Engineer", "Umbrella", true],
-      ["j4", "Data Engineer", "Hooli", false],
-    ].map(([id, title, company, autopilot], n) => ({
-      ...{ id, title, company, autopilot, location: "Remote", pay: "$150k" },
+      ["j1", "Platform Engineer", "Globex"],
+      ["j2", "Backend Engineer", "Initech"],
+      ["j3", "Site Reliability Engineer", "Umbrella"],
+      ["j4", "Data Engineer", "Hooli"],
+      ["j5", "Go Engineer", "Stark"],
+      ["j6", "Web Engineer", "Wonka"],
+      ["j7", "API Engineer", "Aperture"],
+    ].map(([id, title, company], n) => ({
+      ...{ id, title, company, location: "Remote", pay: "$150k" },
       ...{ url: link(n), posted: "Dec 30", why: "Fits your stack" },
     })),
   });
@@ -119,125 +132,71 @@ try {
     calls()[0].add.join(" "),
     "mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user",
   );
+  assert.ok(calls().some((c) => c.login));
+  assert.ok(!calls().some((c) => c.refused));
   const search = calls().at(-1);
   // Reading can never submit, and no other connector or tool is available.
-  assert.equal(
-    search.tools,
-    "mcp__simplify__search_*,mcp__simplify__get_*,mcp__simplify__list_*",
+  // Only free tools that read. Nothing can submit, spend credits or edit.
+  assert.deepEqual(
+    search.tools
+      .split(",")
+      .filter((name) => /\*|apply|credit|edit|save/.test(name)),
+    [],
   );
+  assert.match(search.tools, /mcp__simplify__search_jobs/);
   assert.match(search.args, /--tools {2}--restricted .*--strict-mcp-config/);
   assert.equal(search.url, "https://mcp.simplify.jobs/mcp");
-  assert.equal(await p.locator("[data-job]:checked").count(), 5);
+  assert.equal(await p.locator("[data-job]:checked").count(), 8);
   assert.equal((await jobs()).length, 0);
   await shot("matches");
 
-  // Applying needs a yes to this list, this resume and these settings.
-  set({
-    ready: {
-      missing: [],
-      credits: 9,
-      resumes: [
-        { id: "r1", name: "Old" },
-        { id: "r2", name: "Main", main: true },
-      ],
-    },
-    apply: {
-      j1: { submission: "s1", url: link("run1"), status: "SUBMITTED" },
-      j2: { submission: "s2", url: link("run2"), status: "QUEUED" },
-    },
-  });
-  for (const name of ["Umbrella", "Hooli"])
-    await row(name).locator("input").uncheck();
+  // Several open in everyday Chrome, five at a time, and none counts as applied.
   await click("hub-apply");
-  await p.getByText("it can’t be undone").waitFor();
-  assert.ok(!calls().some((c) => c.input?.includes("auto_apply_to_job ")));
-  assert.equal(await p.locator("dialog [name=resume]").inputValue(), "r2");
-  assert.match(
-    await p.locator("dialog").innerText(),
-    /up to 2 of your 9 credits/,
-  );
+  const ask = p.locator("dialog");
+  await ask.getByText("Apply to 5 jobs?").waitFor();
+  assert.match(await ask.innerText(), /The other 2 stay in the list/);
+  assert.deepEqual(await tabs(), []);
   await shot("confirm");
   await p.locator("dialog .primary").click();
-  await p.getByText("2 applications handed to Autopilot").waitFor();
-  const sent = calls().filter((c) => /^I confirmed/.test(c.input ?? ""));
-  assert.equal(sent.length, 2);
-  assert.match(sent[0].input, /"j1".*"r2".*Tailor resume: on/);
-  assert.equal(
-    sent[0].tools,
-    "mcp__simplify__auto_apply_to_job,mcp__simplify__get_application_status",
-  );
+  await p.getByText("In progress").waitFor();
+  assert.deepEqual(await tabs(), [0, 1, 2, 3, 4].map(link));
   let all = await jobs();
   const at = (name) => all.find((x) => x.company === name);
-  assert.equal(at("Globex").status, "Applied");
-  // Queued is not applied, and is never offered a second time.
-  assert.equal(at("Initech").status, "Saved");
-  assert.equal(at("Initech").run, "s2");
-  assert.equal(await p.locator('[aria-label*="at Initech"]').count(), 0);
+  assert.equal(all.length, 5);
+  assert.ok(all.every((x) => x.status === "Saved" && x.opened));
+  // They are not offered again, and the others still are.
+  assert.equal(await p.locator('[aria-label*="at Globex"]').count(), 0);
+  await row("Wonka").waitFor();
   await shot("progress");
-  await click("hub-run:" + at("Initech").id);
-  assert.deepEqual(await app.evaluate(() => opened), [link("run2")]);
-  set({ status: { submission: "s2", status: "SUBMITTED" } });
-  await click("hub-status:" + at("Initech").id);
-  await p.getByText("Applied to Initech").waitFor();
-  all = await jobs();
-  assert.equal(at("Initech").status, "Applied");
-
-  // If it is unclear whether it went out, the app says so and will not retry.
-  set({ apply: { j3: "crash" } });
-  await row("Umbrella").getByText("Apply", { exact: true }).click();
+  await click("submitted:" + at("Globex").id);
   await p.locator("dialog .primary").click();
-  await p.getByText("May have been submitted").waitFor();
+  await p.getByText("Globex moved to Applied").waitFor();
   all = await jobs();
-  assert.equal(at("Umbrella").run, "pending");
-  // A limit before anything was sent leaves the role ready.
-  await p.evaluate(() =>
-    document.querySelector('[data-do="hub-clear"]')?.click(),
+  assert.equal(at("Globex").status, "Applied");
+  assert.equal(at("Initech").status, "Saved");
+
+  // One job opens at once and asks right away.
+  await row("Wonka").getByText("Apply", { exact: true }).click();
+  await p.getByText("Did you submit to Wonka?").waitFor();
+  assert.deepEqual((await tabs()).slice(5), [link(5)]);
+  await p.getByText("Not yet", { exact: true }).click();
+
+  // A saved match never goes through the automated window.
+  assert.match(
+    (await p.evaluate((url) => api.applyStart(url), link(9))).error,
+    /everyday Chrome/,
   );
-  set({
-    matches: [
-      {
-        ...{
-          id: "j5",
-          title: "Go Engineer",
-          company: "Stark",
-          autopilot: true,
-        },
-        url: link(5),
-      },
-    ],
-    apply: { j5: "refused" },
-  });
-  await click("hub-matches");
-  await row("Stark").getByText("Apply", { exact: true }).click();
-  await p.locator("dialog .primary").click();
-  await p.getByText("Daily limit reached").waitFor();
-  all = await jobs();
-  assert.equal(at("Stark").run, "");
-  assert.equal(at("Stark").status, "Saved");
-  await row("Stark").waitFor();
-  // Without credits nothing can be submitted by Autopilot.
-  set({ ready: { missing: [], credits: 0, resumes: [{ id: "r1" }] } });
-  await row("Stark").getByText("Apply", { exact: true }).click();
-  await p.getByText("0 Autopilot credits left").waitFor();
-  assert.equal(await p.locator("dialog [name=resume]").count(), 0);
-  await p.keyboard.press("Escape");
 
-  // One button picks a job that fits, and offers another before it applies.
+  // One button picks a job that fits, and offers another before it opens.
   set({
-    ready: { missing: [], credits: 5, resumes: [{ id: "r1", name: "Main" }] },
     aimed: [
-      ["a1", "Backend Engineer", "Soylent", true, true],
-      ["a2", "Backend Engineer", "Tyrell", true, true],
-      ["a3", "Principal Architect", "Weyland", false, true],
-      ["a4", "Backend Engineer", "Cyberdyne", true, false],
-    ].map(([id, title, company, fits, autopilot], n) => ({
-      ...{ id, title, company, fits, autopilot, url: link("aim" + n) },
+      ["a1", "Backend Engineer", "Soylent", true],
+      ["a2", "Backend Engineer", "Tyrell", true],
+      ["a3", "Principal Architect", "Weyland", false],
+    ].map(([id, title, company, fits], n) => ({
+      ...{ id, title, company, fits, url: link("aim" + n) },
       why: "Go and Postgres, 4 years",
     })),
-    apply: {
-      a1: { submission: "s8", status: "SUBMITTED" },
-      a2: { submission: "s8", status: "SUBMITTED" },
-    },
   });
   await click("hub-aim:mine");
   await p.locator("[name=aimTitle]").fill("");
@@ -270,16 +229,20 @@ try {
   all = await jobs();
   assert.ok(!at("Soylent") && !at("Tyrell"));
   await p.locator("dialog .primary").click();
-  await p.getByText("1 application submitted").waitFor();
+  await p.getByText(`Did you submit to ${other}?`).waitFor();
+  assert.equal((await tabs()).length, 7);
+  await p.getByText("Yes, submitted").click();
+  await p.getByText(other + " moved to Applied").waitFor();
   all = await jobs();
   assert.equal(at(other).status, "Applied");
-  // Then the one that needs Chrome. A job that does not fit is never picked.
+  // A job that does not fit is never picked.
   await click("hub-lucky");
-  await chosen.getByText("Cyberdyne").waitFor();
-  assert.match(await p.locator("dialog").innerText(), /opens in Chrome/);
+  await chosen
+    .getByText(first.includes("Soylent") ? "Soylent" : "Tyrell")
+    .waitFor();
   await p.keyboard.press("Escape");
-  // All of that used one search.
-  assert.equal(searches(), was + 1);
+  // It searched again only after every job that fits had been offered.
+  assert.equal(searches(), was + 2);
 
   // The tracker adds what is new and leaves existing records alone.
   set({
@@ -414,7 +377,7 @@ try {
   await p.setViewportSize({ width: 420, height: 800 });
   await shot("narrow-review");
   await click("nav:Apply");
-  await row("Stark").waitFor();
+  await p.locator(".job").first().waitFor();
   await shot("narrow-apply");
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
