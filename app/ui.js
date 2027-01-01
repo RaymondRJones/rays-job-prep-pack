@@ -141,6 +141,29 @@ dialog.onclose = () => {
   if (draft && Object.keys(drafts()).some((name) => name.startsWith(draft)))
     notify("Draft kept. Open it again to finish or discard it.");
 };
+// What each data-do="op:k:id" does. Every feature adds its own.
+const actions = {};
+function on(more) {
+  for (const op of Object.keys(more))
+    if (actions[op]) throw Error("Two actions are named " + op);
+  Object.assign(actions, more);
+}
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("[data-do]");
+  if (!button) return;
+  // The list moves up after the first click, so a double click would hit the next row.
+  if (e.detail > 1 && button.closest(".task")) return;
+  const [op, k, id] = button.dataset.do.split(":");
+  if (button.role === "option") dialog.close();
+  actions[op]?.(k, id, button);
+});
+// What each form does when it is sent, by the form's id.
+const forms = {};
+const onSubmit = (more) => Object.assign(forms, more);
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  forms[e.target.id]?.(Object.fromEntries(new FormData(e.target)), e.target);
+});
 const providers = ["Claude Code", "Codex", "Gemini"];
 const agentConfig = (c) =>
   providers.includes(c?.provider)
@@ -371,6 +394,11 @@ function hold(root) {
     if (caret !== false) next.setSelectionRange?.(caret, caret);
   };
 }
+// Each page's name and the function that returns its markup.
+const pages = {};
+// What runs after a page is drawn, before and after focus is put back.
+const drawn = [],
+  settled = [];
 function render() {
   const restore = hold(main);
   sidebar();
@@ -383,20 +411,10 @@ function render() {
         btn("demo", "Exit sample") +
         "</div>"
       : "") +
-    {
-      Overview: overview,
-      Apply: () => hub.page(),
-      Applications: tracker,
-      Outreach: tracker,
-      "AI tools": tools,
-      History: historyPage,
-      Profile: profile,
-    }[page]();
-  profileState();
-  if (session) enhance();
-  tick();
+    pages[page]();
+  for (const run of drawn) run();
   restore();
-  drawSheets();
+  for (const run of settled) run();
 }
 // Put the real PDF in place of the text version, where there is one.
 async function drawSheets() {
@@ -763,7 +781,6 @@ function activityTabs() {
     .join("");
 }
 function tabs() {
-  if (page === "History") return activityTabs();
   const list = data[key()];
   return [
     "",
@@ -906,8 +923,9 @@ const soon = {
 // Redraw the list without losing the keyboard position.
 function redraw() {
   const restore = hold($("#rows").parentElement);
-  if ($(".tabs")) $(".tabs").innerHTML = tabs();
-  $("#rows").innerHTML = page === "History" ? sessions() : rows();
+  const history = page === "History";
+  if ($(".tabs")) $(".tabs").innerHTML = history ? activityTabs() : tabs();
+  $("#rows").innerHTML = history ? sessions() : rows();
   drawPane();
   const box = $('[data-pick="all"]');
   if (box) box.indeterminate = picked.size && picked.size < found().length;
@@ -1758,7 +1776,6 @@ function sessions() {
       );
 }
 function historyPage() {
-  if (session) return conversation();
   return (
     heading(
       "History",
@@ -1772,7 +1789,7 @@ function historyPage() {
       ? `<section class="today waiting"><h2>Waiting for you to send</h2>${product.drafts().slice(0, 5).map(product.draftRow).join("")}</section>`
       : "") +
     (data.history.length
-      ? `<div class="tabs" role="group" aria-label="Filter">${tabs()}</div>`
+      ? `<div class="tabs" role="group" aria-label="Filter">${activityTabs()}</div>`
       : "") +
     `<section id="rows" class="history">${
       data.history.length
@@ -1900,6 +1917,7 @@ function tick() {
 }
 setInterval(tick, 1000);
 function enhance() {
+  if (!session) return;
   // The address is shown, so a link cannot pretend to go somewhere else.
   for (const a of main.querySelectorAll("article a[href]")) {
     a.title = a.href;
@@ -2467,9 +2485,12 @@ const hub = createHub({
   config: () => state.config,
 });
 let importRevision = 0;
-document.addEventListener("change", async (e) => {
+document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.job) hub.pick(el.dataset.job, el.checked);
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
   if (el.dataset.status) {
     const [k, id] = el.dataset.status.split(":");
     setStatus([data[k].find((x) => x.id === id)], el.value);
@@ -2502,6 +2523,9 @@ document.addEventListener("change", async (e) => {
       );
     land();
   }
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
   if (el.name === "role" && el.form.id === "run") {
     if (agent === 7) {
       delete drafts()["tool:7"];
@@ -2509,16 +2533,38 @@ document.addEventListener("change", async (e) => {
     }
     $(".sent").outerHTML = sent(el.value);
   }
+});
+document.addEventListener("change", async (e) => {
+  const el = e.target;
   if (el.id === "reminders") {
     state.prefs.reminders = el.checked;
     save();
   }
+  if (el.id === "restore" && el.files.length) {
+    try {
+      const file = el.files[0];
+      if (file.size > 64 * 1024 * 1024)
+        return problem("Backup exceeds 64 MiB.");
+      const v = await api.restore(new Uint8Array(await file.arrayBuffer()));
+      if (el.isConnected && dialog.open) confirmRestore(v);
+    } catch {
+      problem(
+        "Invalid RayJobPrep backup. Encrypted files only open with the original account and computer.",
+      );
+    }
+  }
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
   if (el.id === "period") {
     set({ range: parseInt(el.value.split(" ")[1]) });
     prefs().range = range;
     save();
     render();
   }
+});
+document.addEventListener("change", async (e) => {
+  const el = e.target;
   if (el.dataset.into) {
     const revision = ++importRevision;
     if (!el.files.length) return;
@@ -2584,19 +2630,6 @@ document.addEventListener("change", async (e) => {
       if (revision === importRevision) el.value = "";
     }
   }
-  if (el.id === "restore" && el.files.length) {
-    try {
-      const file = el.files[0];
-      if (file.size > 64 * 1024 * 1024)
-        return problem("Backup exceeds 64 MiB.");
-      const v = await api.restore(new Uint8Array(await file.arrayBuffer()));
-      if (el.isConnected && dialog.open) confirmRestore(v);
-    } catch {
-      problem(
-        "Invalid RayJobPrep backup. Encrypted files only open with the original account and computer.",
-      );
-    }
-  }
 });
 // Files can be dropped anywhere on a page that imports one.
 const hasFile = (e) => e.dataTransfer.types.includes("Files");
@@ -2617,7 +2650,11 @@ document.addEventListener("input", (e) => {
   if (e.target.matches("#profile textarea, #run textarea")) importRevision++;
   // Keep the editor open while someone is typing in it.
   if (e.target.matches(".doc textarea")) editing.add(e.target.name);
+});
+document.addEventListener("input", (e) => {
   if (e.target.id === "find") results(e.target.value);
+});
+document.addEventListener("input", (e) => {
   if (e.target.form?.id === "log") typed.set(shown, e.target.value);
   if (e.target.dataset.message) {
     shownRecord().draft = e.target.value;
@@ -2630,7 +2667,11 @@ document.addEventListener("input", (e) => {
     const n = $("#rows").querySelectorAll(".record, .item").length;
     say(n ? n + (n === 1 ? " match" : " matches") : "No matches");
   }
+});
+document.addEventListener("input", (e) => {
   if (e.target.form?.id === "profile") setTimeout(profileState);
+});
+document.addEventListener("input", (e) => {
   if (!["file", "checkbox"].includes(e.target.type) && draftName(e.target))
     keepDraft(draftName(e.target), e.target.value);
 });
@@ -2748,11 +2789,10 @@ document.addEventListener("keydown", (e) => {
   )
     e.target.form.requestSubmit();
 });
-document.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const v = Object.fromEntries(new FormData(e.target));
-  if (e.target.id === "log" && v.note.trim()) {
-    const [k, id] = e.target.dataset.at.split(":");
+onSubmit({
+  log(v, form) {
+    if (!v.note.trim()) return;
+    const [k, id] = form.dataset.at.split(":");
     typed.delete(id);
     change(
       [data[k].find((x) => x.id === id)],
@@ -2760,8 +2800,10 @@ document.addEventListener("submit", (e) => {
       "Added to the " + (k === "jobs" ? "timeline" : "contact history"),
     );
     $("#log input").focus();
-  }
-  if (e.target.id === "profile") {
+  },
+});
+onSubmit({
+  profile(v) {
     hide();
     // The checkers start from the profile, so drop a draft the new text replaces.
     if (v.resume !== data.resume) delete drafts()["tool:0"];
@@ -2781,8 +2823,10 @@ document.addEventListener("submit", (e) => {
       toast("Profile saved");
       nextStep();
     });
-  }
-  if (e.target.id === "run") {
+  },
+});
+onSubmit({
+  run(v) {
     if (!state.config.provider) return configure();
     if (!v.input.trim() && ![2, 4, 6, 7, 8].includes(agent))
       return problem("Add text before starting.");
@@ -2830,486 +2874,505 @@ document.addEventListener("submit", (e) => {
     delete drafts()["tool:" + agent];
     delete drafts()["role:" + agent];
     generate(session);
-  }
-  if (e.target.id === "reply" && v.answer.trim()) {
-    continueSession(v.answer);
-  }
+  },
+});
+onSubmit({
+  reply(v) {
+    if (v.answer.trim()) continueSession(v.answer);
+  },
 });
 document.addEventListener("click", async (e) => {
   const source = e.target.closest("article a[href]");
-  if (source) {
-    e.preventDefault();
-    if ((await api.open(source.href, "default")) !== true)
-      problem("Couldn’t open your browser. Copy the link into your browser.");
-    return;
+  if (!source) return;
+  e.preventDefault();
+  if ((await api.open(source.href, "default")) !== true)
+    problem("Couldn’t open your browser. Copy the link into your browser.");
+});
+document.addEventListener("click", (e) => {
+  if (e.target.dataset.pick) pick(e.target.dataset.pick, e.shiftKey);
+});
+on({
+  hide() {
+    hide();
+    land();
+  },
+  undo(k) {
+    const run = buttons[k || 0];
+    hide();
+    run();
+    land();
+  },
+  close() {
+    dialog.close();
+  },
+});
+on({
+  nav(k) {
+    set({ agent: null });
+    go(k);
+  },
+  dismiss() {
+    set({ notice: "" });
+    render();
+  },
+  demo() {
+    if (dialog.open) dialog.close();
+    forget();
+    set({ data: demo() ? state.real : (state.sample ??= example()) });
+    go("Overview");
+    save();
+  },
+});
+on({
+  show(k, id) {
+    show(k, id);
+  },
+  "close-pane"() {
+    closePane();
+  },
+  view(k) {
+    picked.clear();
+    keepPref("view", k);
+    render();
+    $(`[data-do="view:${k}"]`).focus();
+  },
+  filter(k) {
+    set({ filter: k });
+    if (lists.includes(page)) {
+      keepPref("filter", k);
+      set({ sort: listSort() });
+    }
+    reset();
+    redraw();
+  },
+  sort(k) {
+    set({ sort: { by: k, down: sort.by === k ? !sort.down : k === "date" } });
+    keepPref("sort", sort);
+    redraw();
+  },
+  more() {
+    set({ limit: limit + 500 });
+    redraw();
+  },
+  unpick() {
+    picked.clear();
+    redraw();
+    land();
+  },
+  clear() {
+    set({ query: "", filter: "" });
+    if (lists.includes(page)) keepPref("filter", "");
+    render();
+    $("#search").focus();
+  },
+});
+on({
+  "dismiss-role"(k) {
+    if (dialog.open) dialog.close();
+    dismissRole(data.jobs.find((x) => x.id === k));
+  },
+  removeAll() {
+    confirmRemove(key(), [...picked]);
+  },
+  delete(k, id) {
+    confirmRemove(k, [id]);
+  },
+  done(k, id) {
+    const x = data[k].find((x) => x.id === id);
+    change(
+      [x],
+      () => ({
+        due: "",
+        next: "",
+        ...logged(x, { at: day(), done: x.next || "Follow up" }),
+      }),
+      "Done: " + (x.next || x.company),
+      [followUp([x])],
+    );
+  },
+  snooze(k, id) {
+    change(
+      [data[k].find((x) => x.id === id)],
+      () => ({ due: day(1) }),
+      "Moved to tomorrow",
+    );
+  },
+});
+on({
+  other(k) {
+    dialog.close();
+    show("jobs", k);
+  },
+  contact(k) {
+    const { company } = data.jobs.find((x) => x.id === k);
+    edit("people", undefined, { company, job: k, status: "Draft" });
+  },
+  soon(k) {
+    const el = $("dialog [name=due]");
+    el.value = soon[k]();
+    keepDraft(draftName(el), el.value);
+  },
+  edit(k, id) {
+    edit(k, id);
+  },
+  discard(k, id) {
+    dropDrafts(`record:${k}:${id || "new"}:`);
+    save();
+    edit(k, id);
+  },
+  prep(k, id) {
+    const form = $("dialog form");
+    if (!form.reportValidity()) return;
+    const x = keep(k, id);
+    commit();
+    if (k === "jobs") start(7, id);
+    else write(x);
+  },
+});
+async function openLink(k, id, chrome) {
+  const value = id
+    ? data[k].find((x) => x.id === id).channel
+    : $("dialog [name=channel]").value;
+  let role = id && data[k].find((x) => x.id === id);
+  // Save first, so the role is not lost while its form is open in Chrome.
+  if (chrome && !id && link(k, value)) {
+    const form = $("dialog form");
+    if (!form.reportValidity()) return;
+    role = keep(k, form.dataset.draft.split(":")[2]);
+    save();
+    render();
+    edit(k, role.id);
   }
-  if (e.target.dataset.pick) return pick(e.target.dataset.pick, e.shiftKey);
-  const button = e.target.closest("[data-do]");
-  if (!button) return;
-  // The list moves up after the first click, so a double click would hit the next row.
-  if (e.detail > 1 && button.closest(".task")) return;
-  const [op, k, id] = button.dataset.do.split(":");
-  if (button.role === "option") dialog.close();
-  if (op.startsWith("hub-")) return hub.act(op, k);
-  switch (op) {
-    case "nav":
-      set({ agent: null });
-      go(k);
-      break;
-    case "palette":
-      palette();
-      break;
-    case "show":
-      show(k, id);
-      break;
-    case "other":
-      dialog.close();
-      show("jobs", k);
-      break;
-    case "close-pane":
-      closePane();
-      break;
-    case "view":
-      picked.clear();
-      keepPref("view", k);
-      render();
-      $(`[data-do="view:${k}"]`).focus();
-      break;
-    case "dismiss-role":
-      if (dialog.open) dialog.close();
-      dismissRole(data.jobs.find((x) => x.id === k));
-      break;
-    case "submitted":
-      askSubmitted(data.jobs.find((x) => x.id === k));
-      break;
-    case "mark-sent":
-      if (unsent(shownRecord())) askSent(shownRecord());
-      else {
-        problem("Write the message first.");
-        $("[data-message]").focus();
-      }
-      break;
-    case "copy-message":
-      await navigator.clipboard.writeText($("[data-message]").value);
-      toast("Message copied");
-      break;
-    case "write":
-      write(data.people.find((x) => x.id === k));
-      break;
-    case "reach": {
-      const { role } = shared(session),
-        job = data.jobs.find((x) => x.id === session.job);
-      // Someone linked to this role first, then anyone at the company.
-      const there = data.people.filter(
-        (x) =>
-          !closed.includes(x.status) &&
-          sameName(x.company) === sameName(role.company),
-      );
-      const person = there.find((x) => job && x.job === job.id) ?? there[0];
-      if (person) write(person);
-      else {
-        edit("people", undefined, {
-          company: role.company,
-          job: job?.id ?? "",
-          status: "Draft",
-        });
-        toast(
-          "Add who you are writing to. Then choose Draft with AI and it will use this research.",
-          [],
-          9000,
-        );
-      }
-      break;
-    }
-    case "compare":
-      start(6, k);
-      break;
-    case "contact": {
-      const { company } = data.jobs.find((x) => x.id === k);
-      edit("people", undefined, { company, job: k, status: "Draft" });
-      break;
-    }
-    case "review":
-      set({ reviewing: k });
-      render();
-      $(`[data-do="review:${k}"]`).focus();
-      break;
-    case "accept": {
-      const x = suggestion(k);
-      if (gaps.test(x.after)) adjust(x);
-      else accept(x, x.after);
-      break;
-    }
-    case "acceptAll":
-      acceptAll();
-      break;
-    case "copySuggested": {
-      const all = suggestions(session),
-        i = Math.max(...all.map((x) => x.message));
-      const open = all.filter((x) => x.message === i && x.state === "open");
-      await navigator.clipboard.writeText(
-        suggested(product.baseText(session, all), open).text,
-      );
-      toast(
-        open.some((x) => gaps.test(x.after))
-          ? "Resume copied. Fill in the [brackets] before you use it."
-          : "Resume copied",
-      );
-      break;
-    }
-    case "save-role":
-      saveRoles(Number(k), Number(id));
-      break;
-    case "save-roles":
-      saveRoles(Number(k));
-      break;
-    case "role-link":
-      if (
-        (await api.open(openings(session, k)[id].channel, "default")) !== true
-      )
-        problem("Couldn’t open your browser.");
-      break;
-    case "linkedin":
-      openLinkedin();
-      break;
-    case "editText":
-      editing[editing.has(k) ? "delete" : "add"](k);
-      render();
-      if (editing.has(k)) $("#text-" + k).focus();
-      break;
-    case "adjust":
-      adjust(suggestion(k));
-      break;
-    case "copy-suggestion":
-      await navigator.clipboard.writeText(suggestion(k).after);
-      toast("Suggestion copied");
-      break;
-    case "reject":
-    case "reopen": {
-      const back = decide(k, op === "reject" ? "dismissed" : undefined);
-      save();
-      render();
-      toast(
-        op === "reject" ? "Suggestion dismissed" : "Back to review",
-        undoable(back),
-      );
-      break;
-    }
-    case "idle":
-      go("Applications");
-      set({ filter: "No next step" });
-      render();
-      break;
-    case "stat":
-      go(k === "4" ? "Outreach" : "Applications");
-      set({
-        filter: [
-          "Submitted",
-          "Reached screening",
-          "Reached interview",
-          "Reached offer",
-          "Contacted",
-          "Saved",
-        ][k],
-      });
-      render();
-      break;
-    case "filter":
-      set({ filter: k });
-      if (lists.includes(page)) {
-        keepPref("filter", k);
-        set({ sort: listSort() });
-      }
-      reset();
-      redraw();
-      break;
-    case "soon": {
-      const el = $("dialog [name=due]");
-      el.value = soon[k]();
-      keepDraft(draftName(el), el.value);
-      break;
-    }
-    case "sort":
-      set({ sort: { by: k, down: sort.by === k ? !sort.down : k === "date" } });
-      keepPref("sort", sort);
-      redraw();
-      break;
-    case "more":
-      set({ limit: limit + 500 });
-      redraw();
-      break;
-    case "unpick":
-      picked.clear();
-      redraw();
-      land();
-      break;
-    case "compareAll":
-      compareMany(found().filter((x) => picked.has(x.id)));
-      break;
-    case "removeAll":
-      confirmRemove(key(), [...picked]);
-      break;
-    case "clear":
-      set({ query: "", filter: "" });
-      if (lists.includes(page)) keepPref("filter", "");
-      render();
-      $("#search").focus();
-      break;
-    case "edit":
-      edit(k, id);
-      break;
-    case "done": {
-      const x = data[k].find((x) => x.id === id);
-      change(
-        [x],
-        () => ({
-          due: "",
-          next: "",
-          ...logged(x, { at: day(), done: x.next || "Follow up" }),
-        }),
-        "Done: " + (x.next || x.company),
-        [followUp([x])],
-      );
-      break;
-    }
-    case "snooze":
-      change(
-        [data[k].find((x) => x.id === id)],
-        () => ({ due: day(1) }),
-        "Moved to tomorrow",
-      );
-      break;
-    case "prepare":
-      start(7, id);
-      break;
-    case "hide":
-      hide();
-      land();
-      break;
-    case "undo": {
-      const run = buttons[k || 0];
-      hide();
-      run();
-      land();
-      break;
-    }
-    case "demo":
-      if (dialog.open) dialog.close();
-      forget();
-      set({ data: demo() ? state.real : (state.sample ??= example()) });
-      go("Overview");
-      save();
-      break;
-    case "due":
-      allDue();
-      break;
-    case "delete":
-      confirmRemove(k, [id]);
-      break;
-    case "dismiss":
-      set({ notice: "" });
-      render();
-      break;
-    case "apply": {
-      let job = id && data.jobs.find((x) => x.id === id);
-      if (!job) {
-        const form = $("dialog form");
-        if (!form.reportValidity()) return;
-        if (!link(k, form.elements.channel.value))
-          return problem("Enter a full link that starts with https://");
-        hide();
-        job = keep(k, form.dataset.draft.split(":")[2]);
-        save();
-        render();
-        // The record exists now, so a later save must not add it again.
-        edit("jobs", job.id);
-      }
-      applying.begin({ ...job, url: link(k, job.channel) });
-      break;
-    }
-    case "applySetup":
-      applying.setup();
-      break;
-    case "applyFill":
-      applying.fillOnly();
-      break;
-    case "applyDone":
-      applying.done();
-      break;
-    case "applySkip":
-      applying.skip();
-      break;
-    case "mark":
-      showMark(k);
-      break;
-    case "markup":
-      set({ changed: k === "changes" });
-      render();
-      $(`[data-do="markup:${k}"]`).focus();
-      break;
-    case "answers":
-      applying.manage();
-      break;
-    case "simplify":
-    case "open": {
-      const chrome = op === "simplify";
-      const value = id
-        ? data[k].find((x) => x.id === id).channel
-        : $("dialog [name=channel]").value;
-      let role = id && data[k].find((x) => x.id === id);
-      // Save first, so the role is not lost while its form is open in Chrome.
-      if (chrome && !id && link(k, value)) {
-        const form = $("dialog form");
-        if (!form.reportValidity()) break;
-        role = keep(k, form.dataset.draft.split(":")[2]);
-        save();
-        render();
-        edit(k, role.id);
-      }
-      const result = await api.open(
-        link(k, value) || value,
-        chrome ? "chrome" : "default",
-      );
-      if (!result) problem("Enter a full link that starts with https://");
-      else if (result !== true)
-        problem(
-          chrome
-            ? "Couldn’t open Google Chrome. Copy the job link into the Chrome profile with Simplify Copilot."
-            : "Couldn’t open your browser. Copy the link into your browser.",
-        );
-      else if (chrome) {
-        role.opened = day();
-        save();
-        if (dialog.open) dialog.close();
-        render();
-        askSubmitted(role);
-      }
-      break;
-    }
-    case "revert": {
-      const store = data,
-        kept = { ...drafts() };
-      dropDrafts("profile:");
-      save();
-      render();
-      toast("Profile changes discarded", [
-        [
-          "Undo",
-          () => {
-            store.drafts = { ...kept, ...store.drafts };
-            save();
-            render();
-          },
-        ],
-      ]);
-      break;
-    }
-    case "discard":
-      dropDrafts(`record:${k}:${id || "new"}:`);
-      save();
-      edit(k, id);
-      break;
-    case "close":
-      dialog.close();
-      break;
-    case "agent":
-      set({ agent: Number(k) });
-      go("AI tools");
-      break;
-    case "prep": {
+  const result = await api.open(
+    link(k, value) || value,
+    chrome ? "chrome" : "default",
+  );
+  if (!result) problem("Enter a full link that starts with https://");
+  else if (result !== true)
+    problem(
+      chrome
+        ? "Couldn’t open Google Chrome. Copy the job link into the Chrome profile with Simplify Copilot."
+        : "Couldn’t open your browser. Copy the link into your browser.",
+    );
+  else if (chrome) {
+    role.opened = day();
+    save();
+    if (dialog.open) dialog.close();
+    render();
+    askSubmitted(role);
+  }
+}
+on({
+  submitted(k) {
+    askSubmitted(data.jobs.find((x) => x.id === k));
+  },
+  apply(k, id) {
+    let job = id && data.jobs.find((x) => x.id === id);
+    if (!job) {
       const form = $("dialog form");
       if (!form.reportValidity()) return;
-      const x = keep(k, id);
-      commit();
-      if (k === "jobs") start(7, id);
-      else write(x);
-      break;
+      if (!link(k, form.elements.channel.value))
+        return problem("Enter a full link that starts with https://");
+      hide();
+      job = keep(k, form.dataset.draft.split(":")[2]);
+      save();
+      render();
+      // The record exists now, so a later save must not add it again.
+      edit("jobs", job.id);
     }
-    case "config":
-      configure();
-      break;
-    case "testAgent":
-      testAgent(button);
-      break;
-    case "session":
-      openSession(data.history.find((s) => s.id === k));
-      break;
-    case "retry":
-      if (k) openSession(data.history.find((s) => s.id === k));
-      continueSession();
-      break;
-    case "stop": {
-      const s = k ? data.history.find((s) => s.id === k) : session;
-      if (queue.includes(s)) {
-        set({ queue: queue.filter((x) => x !== s) });
-        s.error = "Stopped";
-        save();
-        render();
-      } else api.cancel(s.id);
-      break;
-    }
-    case "copyResume":
-      await navigator.clipboard.writeText($("#profile").elements.resume.value);
-      toast("Copied resume");
-      break;
-    case "suggest": {
-      const el = $("#reply textarea");
-      el.value = [el.value.trim(), k].filter(Boolean).join("\n");
-      keepDraft(draftName(el), el.value);
-      el.focus();
-      break;
-    }
-    case "log": {
-      const draft = session.messages[k].content;
-      const person = data.people.find((x) => isAbout(session, "people", x));
-      const unfinished = Object.keys(drafts()).some((name) =>
-        name.startsWith("record:people:new:"),
-      );
-      if (person) {
-        show("people", person.id);
-        change([person], () => ({ draft }), "Saved as a draft. Edit it here.");
-      } else if (unfinished) {
-        edit("people");
-        problem("Save or discard this contact first. Then save the message.");
-      } else edit("people", undefined, { draft, status: "Draft" });
-      break;
-    }
-    case "command":
-      await navigator.clipboard.writeText(
-        button.previousElementSibling.textContent,
-      );
-      toast("Command copied");
-      break;
-    case "copy":
-      await navigator.clipboard.writeText(session.messages.at(k ?? -1).content);
-      toast("Copied response");
-      break;
-    case "backup":
-      backup();
-      break;
-    case "undoRestore":
-      try {
-        const original = await api.beforeRestore();
-        if (dialog.open && button.isConnected) confirmRestore(original);
-      } catch {
-        problem("Unable to open the previous workspace.");
-      }
-      break;
-    case "export":
-      try {
-        if (
-          await api.export(
-            { real: state.real, config: state.config },
-            k === "portable",
-          )
-        )
-          toast("Backup exported");
-      } catch {
-        problem(
-          "Export failed. Choose a different location and keep the backup under 64 MiB.",
-        );
-      }
-      break;
-  }
+    applying.begin({ ...job, url: link(k, job.channel) });
+  },
+  applySetup() {
+    applying.setup();
+  },
+  applyFill() {
+    applying.fillOnly();
+  },
+  applyDone() {
+    applying.done();
+  },
+  applySkip() {
+    applying.skip();
+  },
+  answers() {
+    applying.manage();
+  },
+  simplify: (k, id) => openLink(k, id, true),
+  open: (k, id) => openLink(k, id),
 });
+on({
+  "mark-sent"() {
+    if (unsent(shownRecord())) askSent(shownRecord());
+    else {
+      problem("Write the message first.");
+      $("[data-message]").focus();
+    }
+  },
+  async "copy-message"() {
+    await navigator.clipboard.writeText($("[data-message]").value);
+    toast("Message copied");
+  },
+  write(k) {
+    write(data.people.find((x) => x.id === k));
+  },
+  reach() {
+    const { role } = shared(session),
+      job = data.jobs.find((x) => x.id === session.job);
+    // Someone linked to this role first, then anyone at the company.
+    const there = data.people.filter(
+      (x) =>
+        !closed.includes(x.status) &&
+        sameName(x.company) === sameName(role.company),
+    );
+    const person = there.find((x) => job && x.job === job.id) ?? there[0];
+    if (person) write(person);
+    else {
+      edit("people", undefined, {
+        company: role.company,
+        job: job?.id ?? "",
+        status: "Draft",
+      });
+      toast(
+        "Add who you are writing to. Then choose Draft with AI and it will use this research.",
+        [],
+        9000,
+      );
+    }
+  },
+  log(k) {
+    const draft = session.messages[k].content;
+    const person = data.people.find((x) => isAbout(session, "people", x));
+    const unfinished = Object.keys(drafts()).some((name) =>
+      name.startsWith("record:people:new:"),
+    );
+    if (person) {
+      show("people", person.id);
+      change([person], () => ({ draft }), "Saved as a draft. Edit it here.");
+    } else if (unfinished) {
+      edit("people");
+      problem("Save or discard this contact first. Then save the message.");
+    } else edit("people", undefined, { draft, status: "Draft" });
+  },
+});
+on({
+  compare(k) {
+    start(6, k);
+  },
+  prepare(k, id) {
+    start(7, id);
+  },
+  agent(k) {
+    set({ agent: Number(k) });
+    go("AI tools");
+  },
+});
+on({
+  compareAll() {
+    compareMany(found().filter((x) => picked.has(x.id)));
+  },
+  stop(k) {
+    const s = k ? data.history.find((s) => s.id === k) : session;
+    if (queue.includes(s)) {
+      set({ queue: queue.filter((x) => x !== s) });
+      s.error = "Stopped";
+      save();
+      render();
+    } else api.cancel(s.id);
+  },
+  session(k) {
+    openSession(data.history.find((s) => s.id === k));
+  },
+});
+on({
+  retry(k) {
+    if (k) openSession(data.history.find((s) => s.id === k));
+    continueSession();
+  },
+  async copy(k) {
+    await navigator.clipboard.writeText(session.messages.at(k ?? -1).content);
+    toast("Copied response");
+  },
+  suggest(k) {
+    const el = $("#reply textarea");
+    el.value = [el.value.trim(), k].filter(Boolean).join("\n");
+    keepDraft(draftName(el), el.value);
+    el.focus();
+  },
+});
+function settle(k, value) {
+  const back = decide(k, value);
+  save();
+  render();
+  toast(value ? "Suggestion dismissed" : "Back to review", undoable(back));
+}
+on({
+  review(k) {
+    set({ reviewing: k });
+    render();
+    $(`[data-do="review:${k}"]`).focus();
+  },
+  accept(k) {
+    const x = suggestion(k);
+    if (gaps.test(x.after)) adjust(x);
+    else accept(x, x.after);
+  },
+  acceptAll() {
+    acceptAll();
+  },
+  async copySuggested() {
+    const all = suggestions(session),
+      i = Math.max(...all.map((x) => x.message));
+    const open = all.filter((x) => x.message === i && x.state === "open");
+    await navigator.clipboard.writeText(
+      suggested(product.baseText(session, all), open).text,
+    );
+    toast(
+      open.some((x) => gaps.test(x.after))
+        ? "Resume copied. Fill in the [brackets] before you use it."
+        : "Resume copied",
+    );
+  },
+  "save-role"(k, id) {
+    saveRoles(Number(k), Number(id));
+  },
+  "save-roles"(k) {
+    saveRoles(Number(k));
+  },
+  async "role-link"(k, id) {
+    if ((await api.open(openings(session, k)[id].channel, "default")) !== true)
+      problem("Couldn’t open your browser.");
+  },
+  adjust(k) {
+    adjust(suggestion(k));
+  },
+  async "copy-suggestion"(k) {
+    await navigator.clipboard.writeText(suggestion(k).after);
+    toast("Suggestion copied");
+  },
+  mark(k) {
+    showMark(k);
+  },
+  markup(k) {
+    set({ changed: k === "changes" });
+    render();
+    $(`[data-do="markup:${k}"]`).focus();
+  },
+  reject: (k) => settle(k, "dismissed"),
+  reopen: (k) => settle(k),
+});
+on({
+  linkedin() {
+    openLinkedin();
+  },
+  editText(k) {
+    editing[editing.has(k) ? "delete" : "add"](k);
+    render();
+    if (editing.has(k)) $("#text-" + k).focus();
+  },
+  revert() {
+    const store = data,
+      kept = { ...drafts() };
+    dropDrafts("profile:");
+    save();
+    render();
+    toast("Profile changes discarded", [
+      [
+        "Undo",
+        () => {
+          store.drafts = { ...kept, ...store.drafts };
+          save();
+          render();
+        },
+      ],
+    ]);
+  },
+  async copyResume() {
+    await navigator.clipboard.writeText($("#profile").elements.resume.value);
+    toast("Copied resume");
+  },
+});
+on({
+  idle() {
+    go("Applications");
+    set({ filter: "No next step" });
+    render();
+  },
+  stat(k) {
+    go(k === "4" ? "Outreach" : "Applications");
+    set({
+      filter: [
+        "Submitted",
+        "Reached screening",
+        "Reached interview",
+        "Reached offer",
+        "Contacted",
+        "Saved",
+      ][k],
+    });
+    render();
+  },
+  due() {
+    allDue();
+  },
+});
+on({
+  palette() {
+    palette();
+  },
+});
+on({
+  config() {
+    configure();
+  },
+  testAgent(k, id, button) {
+    testAgent(button);
+  },
+  async command(k, id, button) {
+    await navigator.clipboard.writeText(
+      button.previousElementSibling.textContent,
+    );
+    toast("Command copied");
+  },
+});
+on({
+  backup() {
+    backup();
+  },
+  async undoRestore(k, id, button) {
+    try {
+      const original = await api.beforeRestore();
+      if (dialog.open && button.isConnected) confirmRestore(original);
+    } catch {
+      problem("Unable to open the previous workspace.");
+    }
+  },
+  async export(k) {
+    try {
+      if (
+        await api.export(
+          { real: state.real, config: state.config },
+          k === "portable",
+        )
+      )
+        toast("Backup exported");
+    } catch {
+      problem(
+        "Export failed. Choose a different location and keep the backup under 64 MiB.",
+      );
+    }
+  },
+});
+
+on(hub.actions);
+Object.assign(pages, {
+  Overview: overview,
+  Apply: hub.page,
+  Applications: tracker,
+  Outreach: tracker,
+  "AI tools": tools,
+  History: () => (session ? conversation() : historyPage()),
+  Profile: profile,
+});
+drawn.push(profileState, enhance, tick);
+settled.push(drawSheets);
 render();

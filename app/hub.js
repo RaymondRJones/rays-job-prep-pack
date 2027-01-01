@@ -440,7 +440,7 @@ export function createHub(ui) {
   };
   return {
     page,
-    act: (op, key) => actions[op]?.(key),
+    actions,
     pick(key, on) {
       for (const x of key === "all" ? ready() : [{ key }])
         off[on ? "delete" : "add"](x.key);
