@@ -38,11 +38,12 @@ export function createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  voice,
 }) {
   const toolGroups = [
     ["Find and choose roles", [8, 6, 7]],
     ["Your profile", [0, 1]],
-    ["Interviews and applications", [9]],
+    ["Interviews and applications", [2, 9]],
     ["Outreach", [3]],
   ];
   function toolList() {
@@ -128,6 +129,7 @@ export function createTools({
  ${(agent < 2 ? paper : area)(label, "input", toolText(role), hints[agent])}
  ${agent < 2 ? upload("input", agent ? "LinkedIn PDF" : "resume") : ""}
  ${agent < 2 && !data[profileFields[agent + 1]] ? '<label class="check"><input type="checkbox" name="keep" checked>Save this to my profile for the other tools</label>' : ""}
+ ${agent === 2 ? voice.option() : ""}
  ${sent(role)}
  <footer><button type="button" class="link" data-do="config">${icon("cpu")}<span id="modelName">${esc(agentName(state.config))}</span></button><button class="primary">${action}</button></footer></form>`
     );

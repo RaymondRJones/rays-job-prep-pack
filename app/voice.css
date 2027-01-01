@@ -1,0 +1,25 @@
+/* Speaking and reading aloud. Tokens come from style.css, the meter from stories.css. */
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: var(--control);
+  margin-top: -6px;
+}
+.voice .meter {
+  width: 72px;
+}
+.voice time,
+.download {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.download .meter {
+  flex: 1;
+}
+/* No voice on this computer can read. */
+.voiceless .aloud {
+  display: none;
+}

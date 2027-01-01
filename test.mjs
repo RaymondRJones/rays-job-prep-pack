@@ -780,13 +780,13 @@ Sources:
   );
   await click("undo");
   assert.equal(await kept(), "Engineer\n- Built billing");
-  // The interview tools are gone, company research took their place.
+  // The interview tools without a use are gone.
   await click("nav:AI tools");
   await p.screenshot({ path: path.join(tmp, "tools.png") });
-  for (const i of [2, 4, 5])
+  for (const i of [4, 5])
     assert.equal(await p.locator(`main [data-do="agent:${i}"]`).count(), 0);
   await p.keyboard.press("Control+k");
-  await p.locator("#find").fill("mock interview");
+  await p.locator("#find").fill("design review");
   await p.getByText("No matches.").waitFor();
   await p.keyboard.press("Escape");
   // A backup with the new fields and sessions restores.

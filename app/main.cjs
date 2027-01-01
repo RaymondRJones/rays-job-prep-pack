@@ -10,6 +10,7 @@ const {
   powerMonitor,
   powerSaveBlocker,
   shell,
+  systemPreferences,
 } = require("electron");
 const fs = require("node:fs"),
   path = require("node:path");
@@ -18,6 +19,7 @@ const { applier } = require("./apply.cjs");
 const { assistant } = require("./assist.cjs");
 const { boards } = require("./boards.cjs");
 const simplify = require("./simplify.cjs");
+const { speech } = require("./speech.cjs");
 const { updater } = require("./updates.cjs");
 const { phones } = require("./phone.cjs");
 const { phoneRelay } = require("../package.json");
@@ -174,8 +176,32 @@ else
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
-    win.webContents.session.setPermissionRequestHandler((_, permission, cb) =>
-      cb(permission === "clipboard-sanitized-write"),
+    // Automated runs never contact GitHub. They can name a stand-in instead.
+    const automated = app.commandLine.hasSwitch("use-mock-keychain");
+    // The page may copy text and hear the microphone. Never a camera or screen.
+    const allowed = (contents, permission, details, kinds) =>
+      permission === "clipboard-sanitized-write" ||
+      (permission === "media" &&
+        contents === win.webContents &&
+        details.isMainFrame &&
+        kinds?.length > 0 &&
+        kinds.every((kind) => kind === "audio"));
+    win.webContents.session.setPermissionCheckHandler(
+      (contents, permission, _, details) =>
+        allowed(contents, permission, details, [details.mediaType]),
+    );
+    win.webContents.session.setPermissionRequestHandler(
+      async (contents, permission, cb, details) => {
+        const yes = allowed(contents, permission, details, details.mediaTypes);
+        // A Mac also asks the person, once.
+        cb(
+          yes && mac && permission === "media" && !automated
+            ? await systemPreferences
+                .askForMediaAccess("microphone")
+                .catch(() => false)
+            : yes,
+        );
+      },
     );
 
     ipcMain.handle("load", () => store.load());
@@ -228,8 +254,6 @@ else
         () => "failed",
       );
     });
-    // Automated runs never contact GitHub. They can name a stand-in instead.
-    const automated = app.commandLine.hasSwitch("use-mock-keychain");
     const updates = updater({
       fetch: (...args) => net.fetch(...args),
       version: app.getVersion(),
@@ -248,6 +272,25 @@ else
     });
     ipcMain.handle("jobSearch", (_, want) => openJobs.search(want));
     ipcMain.handle("jobLook", (_, link) => openJobs.look(link));
+    // Automated runs only download from a stand-in, described in this variable.
+    const voice = speech({
+      dir,
+      fetch: (...args) => net.fetch(...args),
+      ...(automated && {
+        source: JSON.parse(
+          process.env.RAY_TEST_SPEECH ?? '{"files":[{"name":"none","size":1}]}',
+        ),
+      }),
+    });
+    ipcMain.handle("speech", voice.state);
+    ipcMain.handle("speechGet", () =>
+      voice.get((part) => {
+        if (!win.isDestroyed()) win.webContents.send("speechProgress", part);
+      }),
+    );
+    ipcMain.handle("speechCancel", voice.cancel);
+    ipcMain.handle("speechLoad", voice.load);
+    ipcMain.handle("speechRemove", voice.remove);
     // What applying in everyday Chrome needs. Chrome keeps each extension in a
     // folder named after it, inside every profile that has it.
     ipcMain.handle("assistReady", () => {

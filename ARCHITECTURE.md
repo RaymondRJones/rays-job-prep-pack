@@ -15,6 +15,7 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 | `boards.cjs`, `companies.json` | Open jobs from employers' public job boards                    |
 | `updates.cjs`                  | Asks GitHub for newer releases                                 |
 | `phone.cjs`                    | Paired phones and the encrypted connection to them             |
+| `speech.cjs`                   | Downloads, checks and deletes the speech model                 |
 
 Everything else in `app` runs in the page.
 
@@ -35,6 +36,7 @@ Everything else in `app` runs in the page.
 | `tools.js`, `agent.js`, `runs.js`, `progress.js`                 | AI tools, choosing an agent, sending and queueing sessions, and live progress                                               |
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                                    |
 | `stories.js`                                                     | Stories, their scores and which questions they cover                                                                        |
+| `voice.js`, `voice-capture.js`, `voice-worker.js`                | Speaking into a text box and reading aloud, hearing the microphone, and turning sound into text                             |
 | `profile.js`, `documents.js`, `resume.js`, `viewer.js`           | Profile, and reading and showing resumes                                                                                    |
 | `resumes.js`                                                     | Resume versions, and which roles use them                                                                                   |
 | `schedules.js`                                                   | Sessions that start at set times while the app is open                                                                      |

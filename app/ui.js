@@ -88,6 +88,7 @@ import { createTools } from "./tools.js";
 import { createUpdates } from "./updates.js";
 import { createUsage } from "./usage.js";
 import version from "./vendor/version.js";
+import { createVoice } from "./voice.js";
 dialog.onclose = () => {
   // Show or clear the "Unsaved edits" mark left by a closed editor.
   if (!dialog.open && dialog.className === "sheet" && $(".list .line"))
@@ -284,7 +285,8 @@ createSuggestions({
     assist.begin(ids);
   },
 });
-const stories = createStories({ configure, generate });
+const voice = createVoice({ markdown: (text) => markdown(text) });
+const stories = createStories({ configure, generate, voice });
 const resumes = createResumes();
 const schedules = createSchedules({ enqueue });
 const { markdown, conversation, enhance } = createConversation({
@@ -296,6 +298,7 @@ const { markdown, conversation, enhance } = createConversation({
   research,
   sessionAgent,
   stories,
+  voice,
 });
 const { start, write, tools, setup } = createTools({
   configure,
@@ -307,6 +310,7 @@ const { start, write, tools, setup } = createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  voice,
 });
 const { overview, allDue } = createOverview({ product, rates, setup });
 const { change, dismissRole } = createChanges({
@@ -350,7 +354,7 @@ const report = createReport({
   close: () => dialog.close(),
   config: () => state.config,
 });
-createSettings({ phone, report, updates });
+createSettings({ phone, report, updates, voice });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
@@ -384,7 +388,7 @@ Object.assign(pages, {
   "Scheduled work": schedules.page,
 });
 drawn.push(profileState, enhance, tick);
-settled.push(drawSheets);
+settled.push(drawSheets, voice.follow);
 render();
 updates.start();
 phone.start();

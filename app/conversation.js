@@ -43,6 +43,7 @@ export function createConversation({
   research,
   sessionAgent,
   stories,
+  voice,
 }) {
   // Very long or malformed replies can stall the Markdown parser, so show those as text.
   // Only web searches may show links, since those are their sources.
@@ -112,7 +113,7 @@ export function createConversation({
         .map((m, i) =>
           m.role === "user"
             ? `<section class="said"><small>You</small><p>${esc(m.content)}</p></section>`
-            : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}</div>`,
+            : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}${s.index === 2 ? voice.reader(s, i + 2) : ""}</div>`,
         )
         .join("") +
       (queued
@@ -123,16 +124,18 @@ export function createConversation({
           ? progress.view(s, running.get(s.id)) + upNext(s)
           : s.error
             ? failure(s)
-            : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
+            : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}${controls(s)}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
     );
   }
+  const controls = (s) =>
+    voice.bar("reply:" + s.id) + (s.index === 2 ? voice.option() : "");
   // Written while the agent works, and sent once its answer is there.
   function upNext(s) {
     return (
       (s.next
         ? `<section class="said next"><small>Sends when this answer is done</small><p>${esc(s.next)}</p><div class="quick">${btn("next-edit", "Edit", "pencil")}${btn("next-remove", "Remove", "x")}</div></section>`
         : "") +
-      `<form id="reply" class="stack">${area(s.next ? "Add to your next message" : "Your next message", "answer", drafts()["reply:" + s.id], "Write it now. It is sent when this answer is done…")}<footer><button class="primary" title="${shortcut("Enter")}">Send when done</button></footer></form>`
+      `<form id="reply" class="stack">${area(s.next ? "Add to your next message" : "Your next message", "answer", drafts()["reply:" + s.id], "Write it now. It is sent when this answer is done…")}${controls(s)}<footer><button class="primary" title="${shortcut("Enter")}">Send when done</button></footer></form>`
     );
   }
   // Suggestions come first. The full text stays one click away.

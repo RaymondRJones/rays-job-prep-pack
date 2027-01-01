@@ -15,7 +15,7 @@ import {
   state,
 } from "./state.js";
 
-export function createSettings({ phone, report, updates }) {
+export function createSettings({ phone, report, updates, voice }) {
   function backup() {
     const row = (title, text, control) =>
       `<section class="setting"><div><h3>${title}</h3><p>${text}</p></div>${control}</section>`;
@@ -50,6 +50,7 @@ export function createSettings({ phone, report, updates }) {
           `<label class="check"><input type="checkbox" id="reminders" ${state.prefs.reminders === false ? "" : "checked"}>On</label>`,
         ) +
         phone.setting(row) +
+        voice.setting(row) +
         updates.setting(row) +
         report.setting(row) +
         (demo()
