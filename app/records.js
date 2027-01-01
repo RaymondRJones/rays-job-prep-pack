@@ -470,3 +470,13 @@ export function linked(s, job) {
   const { role } = JSON.parse(s.messages[1].content);
   return role?.title === job.name && role.company === job.company;
 }
+
+// Outreach sessions started from a contact begin with "Name at Company".
+export const isAbout = (s, k, x) =>
+  k === "jobs"
+    ? linked(s, x)
+    : s.person
+      ? s.person === x.id
+      : s.index === 3 &&
+        shared(s).input.startsWith(x.name + " at " + x.company + "\n");
+export const shared = (s) => JSON.parse(s.messages[1].content);
