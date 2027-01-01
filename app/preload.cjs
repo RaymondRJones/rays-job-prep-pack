@@ -30,6 +30,11 @@ contextBridge.exposeInMainWorld("api", {
       "simplifyStatus",
       "simplifyConnect",
       "simplify",
+      "assistFind",
+      "assistFill",
+      "assistResume",
+      "assistSubmit",
+      "assistStop",
     ].map((key) => [key, (...args) => ipcRenderer.invoke(key, ...args)]),
   ),
 });

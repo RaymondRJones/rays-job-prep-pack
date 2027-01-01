@@ -3,6 +3,7 @@
 import { duplicateOf, isAbout, update } from "./records.js";
 import { on } from "./actions.js";
 import { createAgent } from "./agent.js";
+import { createAssist } from "./assist.js";
 import { createApply } from "./apply.js";
 import { createChanges } from "./changes.js";
 import { createConversation } from "./conversation.js";
@@ -142,7 +143,26 @@ const applying = createApply({
   getConfig: () => state.config,
   update,
 });
+const assist = createAssist({
+  esc,
+  icon,
+  btn,
+  ago,
+  modal,
+  toast,
+  notify,
+  save,
+  render,
+  close: () => dialog.close(),
+  link: (v) => link("jobs", v),
+  page: () => page,
+  data: () => data,
+  config: () => state.config,
+  everyday: (id) => everyday(id),
+  asked: (id) => asked(id),
+});
 const hub = createHub({
+  assist,
   esc,
   icon,
   btn,
@@ -227,7 +247,13 @@ const { change, dismissRole } = createChanges({
   typed,
 });
 const { edit, keep } = createEditor({ rates, sessionRow, show, start, write });
-const { everyday } = createSubmitted({ applying, change, edit, keep, rates });
+const { everyday, asked } = createSubmitted({
+  applying,
+  change,
+  edit,
+  keep,
+  rates,
+});
 createOutreach({ change, edit, show, write });
 const updates = createUpdates({
   esc,
@@ -257,6 +283,7 @@ createSettings({ report, updates });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
+on(assist.actions);
 on(rates.actions);
 on({
   update: (k) => updates.act(k),

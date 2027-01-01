@@ -12,7 +12,8 @@ export function createHub(ui) {
   let link = "",
     busy = null,
     problemText = "";
-  const off = new Set();
+  // Jobs ticked in the list. Nothing is ticked until someone does.
+  const on = new Set();
   // Jobs already offered by "Pick one and apply", so it moves on.
   const passed = new Set();
   // What to pick from. Kept on this computer, like the matches.
@@ -67,22 +68,28 @@ export function createHub(ui) {
     const saved = jobs
       .filter(
         (x) =>
-          x.status === "Saved" && !x.run && !x.opened && ui.link(x.channel),
+          x.status === "Saved" &&
+          !x.run &&
+          !x.opened &&
+          !ui.assist.active(x.id) &&
+          ui.link(x.channel),
       )
       .map((x) => ({ ...x, key: x.id }));
     return [...fresh, ...saved];
   }
-  const chosen = () => ready().filter((x) => !off.has(x.key));
+  const chosen = () => ready().filter((x) => on.has(x.key));
+  const posted = (d) =>
+    /^\d{4}-\d\d-\d\d$/.test(d) ? ago(d).toLowerCase() : d;
   const place = (x) =>
-    [x.company, x.location, x.pay, x.posted && "Posted " + x.posted]
+    [x.company, x.location, x.pay, x.posted && "Posted " + posted(x.posted)]
       .filter(Boolean)
       .join(" · ");
   function row(x) {
-    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${off.has(x.key) ? "" : "checked"}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.match ? "Matched by Simplify" : "Saved role"} · Opens in Chrome for your review</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply")}</div></div>`;
+    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${on.has(x.key) ? "checked" : ""}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.match ? "Matched by Simplify" : "Saved role"}</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply")}</div></div>`;
   }
   function connection() {
     if (link === "connected")
-      return `<div class="bar">${btn("hub-matches", kept().list.length ? "Get new matches" : "Get jobs from Simplify", "refresh-cw")}${btn("hub-tracker", "Import my Simplify applications", "download")}${btn("agent:8", "Search the web", "search", "link")}</div>`;
+      return `<div class="bar">${btn("hub-matches", kept().list.length ? "Get new matches" : "Get jobs from Simplify", "refresh-cw")}${btn("hub-tracker", "Import my Simplify applications", "download")}${btn("assist-setup", "My standard answers", "list-checks")}${btn("agent:8", "Search the web", "search", "link")}</div>`;
     if (link === "checking" || !link)
       return '<p class="hint">Checking your Simplify connection…</p>';
     return `<section class="connect"><div><h2>${link === "signin" ? "Sign in to Simplify" : "Connect Simplify"}</h2><p>Bring in your job matches and the applications you already track. This is free, with daily limits set by Simplify. RayJobPrep never uses Simplify’s paid Autopilot.</p><p>This uses Simplify’s official connector for Claude Code. ${link === "no-agent" ? "Install Claude Code first, under AI agent." : "It is added to your Claude Code. A small window opens while you sign in in your browser, and closes when you are done. Leave <b>Apply and update your profile</b> unticked, because RayJobPrep does not use it."}</p></div><div class="quick">${link === "no-agent" ? btn("config", "Set up Claude Code", "cpu", "primary") : btn("hub-connect", link === "signin" ? "Sign in" : "Connect Simplify", "plug-zap", "primary")}${btn("hub-check", "Check again", "refresh-cw", "link")}</div><details><summary>Do it in a terminal instead</summary><code>claude mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user</code><code>claude mcp login simplify</code></details></section>`;
@@ -91,7 +98,7 @@ export function createHub(ui) {
     if (!link || link === "checking") return "";
     if (link !== "connected" && !ready().some((x) => !x.match)) return "";
     const { by, title, years, stack } = aim();
-    return `<section class="connect lucky"><div class="row"><div><h2>Pick a job for me</h2><p>RayJobPrep picks one at random from the jobs that fit, then opens it for you to apply.</p></div>${btn("hub-lucky", "Pick one and apply", "dices", "primary")}</div>${
+    return `<section class="connect lucky"><div class="row"><div><h2>Pick a job for me</h2><p>RayJobPrep picks one at random from the jobs that fit, fills in the application and asks you before it is sent.</p></div>${btn("hub-lucky", "Pick one and apply", "dices", "primary")}</div>${
       link === "connected"
         ? `<div class="switch" role="group" aria-label="Pick from">${[
             ["simplify", "Recommended by Simplify"],
@@ -111,7 +118,8 @@ export function createHub(ui) {
     const { jobs } = ui.data();
     // "run" is from test versions that could use Autopilot.
     const asks = jobs.filter(
-      (x) => (x.opened || x.run) && x.status === "Saved",
+      (x) =>
+        (x.opened || x.run) && x.status === "Saved" && !ui.assist.active(x.id),
     );
     if (!asks.length) return "";
     return `<section class="review"><h2>In progress</h2>${asks
@@ -124,13 +132,14 @@ export function createHub(ui) {
   function page() {
     if (!link) check();
     const list = ready(),
-      picked = list.filter((x) => !off.has(x.key));
+      picked = list.filter((x) => on.has(x.key));
     return (
       heading(
         "Apply",
-        "Let RayJobPrep pick a job, or choose them yourself. Simplify fills in the forms for free, and you send them.",
+        "Let RayJobPrep pick a job, or choose them yourself. Claude fills in the form in your Chrome, and nothing is sent until you say so.",
       ) +
       connection() +
+      ui.assist.card() +
       (busy
         ? `<div class="pending" role="status"><span class="spin"></span><div><b>${esc(busy.label)}</b><p>This can take a few minutes. You can use the rest of the app meanwhile.</p></div><time data-since="${busy.since}" aria-hidden="true"></time>${btn("hub-stop", "Stop", "square")}</div>`
         : "") +
@@ -180,7 +189,7 @@ export function createHub(ui) {
         : "Reading your job matches",
     );
     if (r.error) return false;
-    off.clear();
+    on.clear();
     passed.clear();
     ui.prefs().matches = { at: day(), asked, list: r.list };
     ui.save();
@@ -278,7 +287,7 @@ export function createHub(ui) {
     const job = update(
       {
         ...{ id: crypto.randomUUID(), name, company, location, pay, channel },
-        ...{ due: "", next: "", notes: "" },
+        ...{ due: "", next: "", notes: "", simplify: x.id },
       },
       { status: "Saved", date: day() },
     );
@@ -295,6 +304,38 @@ export function createHub(ui) {
   function apply(list, one) {
     list = list.filter((x) => x.channel);
     if (!list.length) return ui.problem("This job has no link to apply with.");
+    // Claude Code does the work. Without it, the person fills in the form.
+    if (link !== "no-agent") {
+      if (!real()) return;
+      const now = list.slice(0, batch);
+      const start = () => {
+        on.clear();
+        const jobs = now.map(keep);
+        ui.save();
+        ui.assist.begin(jobs.map((x) => x.id));
+      };
+      if (list.length === 1 && !one) return start();
+      return modal(
+        one
+          ? "Apply to this job?"
+          : "Apply to " + plural(now.length, "job") + "?",
+        (one ? list.map(details).join("") : names(now)) +
+          `<p>Claude finds the employer’s form, opens it in your Chrome and fills it in with Simplify’s extension and your saved answers. You see every answer before anything is sent.${now.length > 1 ? " They are done one after another." : ""}</p>` +
+          (list.length > batch
+            ? `<p>Only ${batch} at a time. The other ${list.length - batch} stay in the list.</p>`
+            : ""),
+        () => {
+          ui.close();
+          start();
+        },
+        now.length > 1 ? "Fill them in" : "Fill it in",
+        one
+          ? btn("hub-another", "Pick another", "dices") +
+              '<span class="spacer"></span>' +
+              btn("close", "Cancel")
+          : "",
+      );
+    }
     // Simplify does not allow other programs to work on its pages, so those
     // open in everyday Chrome, where its extension and sign-in already are.
     const theirs = list.filter((x) => onSimplify(x.channel)),
@@ -422,9 +463,9 @@ export function createHub(ui) {
   return {
     page,
     actions,
-    pick(key, on) {
+    pick(key, checked) {
       for (const x of key === "all" ? ready() : [{ key }])
-        off[on ? "delete" : "add"](x.key);
+        on[checked ? "add" : "delete"](x.key);
       redraw();
     },
     count: () => ready().length,

@@ -142,6 +142,54 @@ export const ways = [
   "Simplify",
   "Other",
 ];
+// Questions most applications ask. An empty answer means ask each time.
+const accept = ["Always accept", "Ask me"];
+export const standing = [
+  { key: "legalName", label: "Full legal name, as on your ID" },
+  { key: "address", label: "Home address with ZIP code" },
+  {
+    key: "authorized",
+    label: "Are you authorized to work in the US?",
+    options: ["Yes", "No"],
+  },
+  {
+    key: "sponsor",
+    label: "Will you need visa sponsorship, now or later?",
+    options: ["No", "Yes"],
+  },
+  {
+    key: "noncompete",
+    label: "Do you have an active non-compete or similar agreement?",
+    options: ["No", "Yes"],
+  },
+  {
+    key: "relocate",
+    label: "Are you willing to relocate?",
+    options: ["No", "Yes"],
+  },
+  { key: "start", label: "Earliest start date or notice period" },
+  { key: "pay", label: "What to say about expected pay" },
+  {
+    key: "voluntary",
+    label: "Voluntary questions, such as gender, race or veteran status",
+    options: ["Use what Simplify fills in", "Decline to answer"],
+  },
+  {
+    key: "privacy",
+    label: "Required privacy policies, for jobs you choose to apply to",
+    options: accept,
+  },
+  {
+    key: "interviewAi",
+    label: "Rules against using AI during interviews",
+    options: accept,
+  },
+  {
+    key: "marketing",
+    label: "Marketing messages and talent pools",
+    options: ["No", "Yes"],
+  },
+];
 export const contacts = ["Sent", "Replied", "Meeting", "Closed", "Draft"];
 export const day = (offset = 0) => {
   const d = new Date();

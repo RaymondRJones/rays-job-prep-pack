@@ -116,5 +116,8 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
     simplify: (k, id) => openLink(k, id, true),
     open: (k, id) => openLink(k, id),
   });
-  return { everyday: (id) => openLink("jobs", id, true) };
+  return {
+    everyday: (id) => openLink("jobs", id, true),
+    asked: (id) => askSubmitted(data.jobs.find((x) => x.id === id)),
+  };
 }

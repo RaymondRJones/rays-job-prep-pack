@@ -38,7 +38,13 @@ const steps = {
   matches: {
     tools: reading,
     ask: ({ count, aim }) =>
-      `Call search_jobs with exclude_applied set to true to find up to ${count} jobs that best match ${aim ? wanted(aim) : "my Simplify preferences"}. Then reply with a JSON array, best match first: [{"id":"Simplify job ID","title":"","company":"","location":"","pay":"","url":"full link to the posting","posted":"","why":"one short sentence on why it fits","fits":true or false}].${aim ? ' "fits" is true only when the job details support every part of what I asked for. If the details do not state the years, leave "fits" true and say so in "why".' : ' "fits" is true for every job.'}`,
+      `Call search_jobs with exclude_applied set to true to find up to ${count} jobs that best match ${aim ? wanted(aim) : "my Simplify preferences"}. Then reply with a JSON array, best match first: [{"id":"Simplify job ID","title":"","company":"","location":"","pay":"","url":"full link to the posting","posted":"","why":"one short sentence on why it fits, without mentioning Autopilot","fits":true or false}].${aim ? ' "fits" is true only when the job details support every part of what I asked for. If the details do not state the years, leave "fits" true and say so in "why".' : ' "fits" is true for every job.'}`,
+  },
+  // The description comes straight from the tool, not from the AI's reply.
+  details: {
+    tools: [tool("get_job")],
+    ask: ({ id }) =>
+      `Call get_job once for posting ID ${JSON.stringify(id)}. Then reply with {}.`,
   },
   tracker: {
     tools: reading,
@@ -95,6 +101,35 @@ const shape = {
       }))
       .filter((x) => x.name && x.company),
 };
+
+// The first job description a tool returned, as plain text.
+function described(events) {
+  for (const e of events)
+    for (const part of Array.isArray(e.message?.content)
+      ? e.message.content
+      : []) {
+      if (part?.type !== "tool_result" || part.is_error) continue;
+      const found = json(
+        Array.isArray(part.content)
+          ? part.content.map((c) => c.text ?? "").join("")
+          : String(part.content ?? ""),
+      );
+      if (typeof found?.description === "string")
+        return found.description
+          .replace(/<li[^>]*>/gi, "\n- ")
+          .replace(/<(br|\/p|\/h\d|\/ul)[^>]*>/gi, "\n")
+          .replace(/<[^>]*>/g, "")
+          .replace(/&nbsp;/g, " ")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&amp;/g, "&")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\s*\n\s*/g, "\n")
+          .trim()
+          .slice(0, 12000);
+    }
+  return "";
+}
 
 const claude = () => {
   const file = find("claude");
@@ -207,6 +242,8 @@ async function connect(signal) {
 async function ask(step, input, config, cwd, signal) {
   if (!Object.hasOwn(steps, step)) throw Error("Unknown step.");
   const { tools, ask } = steps[step];
+  if (step === "details" && !id(input?.id))
+    throw Error("This job has no Simplify reference.");
   const model = config?.provider === "Claude Code" ? config.model : "";
   if (model && !/^[\w][\w.:/-]{0,199}$/.test(model))
     throw Error("That model name is not valid.");
@@ -239,6 +276,7 @@ async function ask(step, input, config, cwd, signal) {
     return fail(
       text(end?.result) || text(result.err) || "Claude Code gave no answer.",
     );
+  if (step === "details") return { description: described(events) };
   const reply = json(end.result);
   if (!reply)
     return fail(text(end.result) || "Simplify's answer could not be read.");

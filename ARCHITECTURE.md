@@ -11,6 +11,7 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 | `main.cjs`, `storage.cjs` | The window, encrypted workspace and backups |
 | `agents.cjs` | Runs Claude Code, Codex and Gemini, and reports their progress |
 | `simplify.cjs`, `apply.cjs` | The Simplify connector, and filling in forms in Chrome |
+| `assist.cjs` | Claude Code filling in applications in everyday Chrome |
 | `updates.cjs` | Asks GitHub for newer releases |
 
 Everything else in `app` runs in the page.
@@ -25,7 +26,7 @@ Everything else in `app` runs in the page.
 | `overview.js`, `rates.js` | Overview, and Response rates |
 | `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach |
 | `outreach.js`, `submitted.js` | Messages to contacts, and recording a submitted application |
-| `hub.js`, `apply.js`, `answers.js` | The Apply page, filling in a form, and saved answers |
+| `hub.js`, `assist.js`, `apply.js`, `answers.js` | The Apply page, standard answers and the review before sending, filling in a form, and saved answers |
 | `tools.js`, `agent.js`, `runs.js`, `progress.js` | AI tools, choosing an agent, sending and queueing sessions, and live progress |
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet |
 | `stories.js` | Stories, their scores and which questions they cover |
