@@ -25,7 +25,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for where things live and how to add a f
 
 - `npm ci`, then `npm start` to run the app.
 - While working, run the test file for what you changed, such as `node build.mjs && node simplify.test.mjs`. Each opens app windows.
-- Once before you finish, run everything with `node .github/run-tests.mjs`. It takes about a minute.
+- Once before you finish, run everything with `node .github/run-tests.mjs`. It runs three test files at a time and takes about two minutes.
 - Tests use stand-in agents and never contact an AI provider, Simplify, GitHub or an employer. Keep it that way.
 - Format with `npx prettier --write` on the files you changed.
 
