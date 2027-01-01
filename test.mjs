@@ -70,6 +70,8 @@ const launch = async () => {
   });
   p = await app.firstWindow();
   p.setDefaultTimeout(10000);
+  // Small screens, such as build machines, would get the narrow layout.
+  await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => {
     errors.push(e.message);
     console.log(e);

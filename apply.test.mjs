@@ -95,6 +95,7 @@ const app = await _electron.launch({
 try {
   const p = await app.firstWindow();
   p.setDefaultTimeout(60000);
+  await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => errors.push(e.message));
   await p.waitForSelector("nav .active");
   const click = (s) => p.locator(`[data-do="${s}"]`).first().click();

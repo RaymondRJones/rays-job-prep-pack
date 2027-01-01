@@ -1,6 +1,6 @@
 {
   "name": "rays-job-prep-pack",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "description": "Local job search tracker and interview coach",
   "main": "app/main.cjs",
   "scripts": {
