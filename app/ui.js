@@ -207,18 +207,23 @@ let resumeFile = null,
 if (state.real.file)
   api.loadResume().then(
     (file) => {
-      resumeFile = file;
+      set({ resumeFile: file });
       if (page === "Profile" || session) drawSheets();
     },
     () => {},
   );
+// Records ticked in the list, the last one ticked, and how many rows to draw.
+const picked = new Set();
+let lastPick,
+  limit = 200;
+// Long profile texts opened for editing instead of shown as a page.
+const editing = new Set();
 // Sessions that finished while another page was open.
 const unseen = new Set();
 // Running session IDs and when each one started.
 const running = new Map();
 // Sessions started together wait here and run one at a time.
-let queue = [],
-  finished = [];
+let queue = [];
 const demo = () => data !== state.real;
 const prefs = () => (demo() ? samplePrefs : state.prefs);
 function keepPref(name, value) {
@@ -248,15 +253,56 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = false;
   }
 });
+// Every change to the values declared above goes through here. Modules import
+// them by name and always see the current value. A value of undefined is left
+// as it was, and a misspelled name stops here instead of being lost.
+function set(next) {
+  let other;
+  ({
+    data = data,
+    page = page,
+    agent = agent,
+    session = session,
+    filter = filter,
+    query = query,
+    sort = sort,
+    range = range,
+    shown = shown,
+    reviewing = reviewing,
+    changed = changed,
+    resumeFile = resumeFile,
+    newFile = newFile,
+    queue = queue,
+    notice = notice,
+    limit = limit,
+    lastPick = lastPick,
+    ...other
+  } = next);
+  const [unknown] = Object.keys(other);
+  if (unknown) throw Error("Unknown state: " + unknown);
+}
 // Unsaved text is kept with the workspace until its form is submitted.
 const drafts = () => (data.drafts ??= {});
 let draftTimer;
 function keepDraft(name, value) {
   drafts()[name] = value;
   if (name.startsWith("record:") && $("#edited")) $("#edited").hidden = false;
+  saveSoon();
+}
+// For typing, which would otherwise save on every key.
+function saveSoon() {
   revision++;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(save, 500);
+}
+// A failed restore leaves the open workspace as it was.
+async function replaceWorkspace(real) {
+  clearTimeout(draftTimer);
+  await api.replaceWorkspace(state, real);
+  canUndoRestore = true;
+  savedRevision = revision;
+  state.real = real;
+  data = state.real;
 }
 const draftName = (el) =>
   ({
@@ -374,14 +420,12 @@ async function drawSheets() {
   }
 }
 function go(next) {
-  page = next;
+  set({ page: next });
   editing.clear();
   document.title = next + " · RayJobPrep";
-  query = "";
-  filter = listFilter();
-  sort = listSort();
-  shown = "";
-  session = null;
+  set({ query: "" });
+  set({ filter: listFilter() });
+  set({ sort: listSort(), shown: "", session: null });
   reset();
   render();
   main.scrollTop = 0;
@@ -572,7 +616,7 @@ function nextStep() {
   if (!starting()) return;
   if (!data.resume.trim()) return page === "Profile" || go("Profile");
   if (!state.config.provider) return configure();
-  agent = 8;
+  set({ agent: 8 });
   go("AI tools");
 }
 // Messages belong to the workspace they came from.
@@ -605,13 +649,9 @@ function chart(...series) {
     .join(". ");
   return `<div class="chart" role="img" aria-label="Last ${range} days: ${total(0)} applications and ${total(1)} outreach. ${spoken}">${[4, 3, 2, 1, 0].map((i) => `<div class="gridline" style="bottom:${25 * i}%"><span>${step * i}</span></div>`).join("")}${counts.map(([a, b], i) => `<div class="bars" title="${date(days[i])} · ${a} applications, ${b} outreach"><i style="height:${(25 * a) / step}%"></i><i style="height:${(25 * b) / step}%"></i><span>${range === 7 ? date(days[i], { weekday: "short" }) : i % Math.ceil(range / 7) ? "" : days[i].slice(-2)}</span></div>`).join("")}</div>`;
 }
-const picked = new Set();
-let lastPick,
-  limit = 200;
 function reset() {
   picked.clear();
-  lastPick = null;
-  limit = 200;
+  set({ lastPick: null, limit: 200 });
 }
 const searchBox = (hint) =>
   `<label class="search">${icon("search")}<input id="search" type="search" aria-label="${hint}" placeholder="${hint}" value="${esc(query)}"></label>`;
@@ -679,7 +719,7 @@ function pane() {
 }
 function drawPane() {
   if (!$("#pane")) return;
-  if (!shownRecord()) shown = "";
+  if (!shownRecord()) set({ shown: "" });
   $("#browse").className = shown ? "paned" : "";
   $("#pane").innerHTML = pane();
   for (const el of document.querySelectorAll("#rows [aria-current]"))
@@ -692,7 +732,7 @@ function drawPane() {
 function show(k, id) {
   const next = k === "jobs" ? "Applications" : "Outreach";
   if (page !== next) go(next);
-  shown = id;
+  set({ shown: id });
   drawPane();
   $("#pane").scrollTop = 0;
   // On a narrow window the details replace the list, so start from them.
@@ -703,7 +743,7 @@ function show(k, id) {
 }
 function closePane() {
   const id = shown;
-  shown = "";
+  set({ shown: "" });
   drawPane();
   $(`#rows [data-do="show:${key()}:${id}"]`)?.focus();
 }
@@ -885,7 +925,7 @@ function pick(id, range) {
     const span =
       range && a >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1) : [id];
     for (const x of span) picked[on ? "add" : "delete"](x);
-    lastPick = id;
+    set({ lastPick: id });
   }
   redraw();
   say(picked.size + " selected");
@@ -963,8 +1003,7 @@ function remove(k, list) {
   }
   const lost = Object.keys(kept).filter((name) => !(name in drafts()));
   if (k === "history") {
-    session = null;
-    page = "History";
+    set({ session: null, page: "History" });
   }
   picked.clear();
   commit();
@@ -1261,14 +1300,14 @@ function dismissRole(x) {
   // Carry on down the list when this role drops out of it.
   const next = filter === "Saved" ? (ids[at + 1] ?? ids[at - 1]) : x.id;
   if (shown) {
-    shown = next ?? "";
+    set({ shown: next ?? "" });
     drawPane();
   }
   $(`#rows [data-do="show:jobs:${next}"]`)?.focus();
 }
 // Open a tool with a record already chosen.
 function start(tool, job, text) {
-  agent = tool;
+  set({ agent: tool });
   // Text about one company must not be sent with another.
   if (tool === 7 && drafts()["role:7"] !== job) delete drafts()["tool:7"];
   if (job) drafts()["role:" + tool] = job;
@@ -1469,7 +1508,6 @@ async function testAgent(button) {
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
 const profileFields = ["target", "resume", "profile", "linkedin"];
 // Long text is shown as a page until someone wants to edit it.
-let editing = new Set();
 function paper(label, name, value, hint) {
   const shown = value.trim() && !editing.has(name);
   return `<div class="doc"><div class="row"><label for="text-${name}">${label}</label>${value.trim() ? btn("editText:" + name, shown ? "Edit text" : "Preview", shown ? "pencil" : "eye", "link") : ""}</div>${shown ? `<div class="desk" ${name === "resume" ? 'data-sheet=""' : ""} tabindex="0" role="region" aria-label="${label} preview"><div class="paper">${readable(value, esc)}</div></div>` : ""}<textarea id="text-${name}" name="${name}" placeholder="${esc(hint)}" ${shown ? "hidden" : ""}>${esc(value)}</textarea></div>`;
@@ -1930,7 +1968,7 @@ function saveRoles(i, n) {
         "View",
         () => {
           go("Applications");
-          filter = "Saved";
+          set({ filter: "Saved" });
           render();
         },
       ],
@@ -1945,9 +1983,9 @@ const agentPage = () => (page === "AI tools" ? agent : null);
 function keepFile() {
   if (demo()) return;
   const file = data.resume.trim() ? newFile : { bytes: null };
-  newFile = null;
+  set({ newFile: null });
   if (!file) return;
-  resumeFile = file.bytes ? file : null;
+  set({ resumeFile: file.bytes ? file : null });
   data.file = file.bytes ? file.id : "";
   api
     .saveResume(resumeFile)
@@ -1957,7 +1995,7 @@ function keepFile() {
 function showMark(key) {
   const x = suggestions(session).find((x) => x.key === key);
   if (x && x.state !== reviewing) {
-    reviewing = x.state;
+    set({ reviewing: x.state });
     render();
   }
   for (const el of main.querySelectorAll(".on")) el.classList.remove("on");
@@ -2174,7 +2212,8 @@ function refreshActivity() {
   if (page === "History" && !session) redraw();
   if (page === "AI tools" && agent === null) render();
 }
-let draining = false;
+let draining = false,
+  finished = [];
 async function drain() {
   if (draining) return;
   draining = true;
@@ -2186,7 +2225,7 @@ async function drain() {
     if (s.error && s.error !== "Stopped") {
       for (const next of queue)
         next.error = "Not started, because the session before it failed.";
-      queue = [];
+      set({ queue: [] });
       save();
     }
   }
@@ -2289,9 +2328,7 @@ setInterval(everyMinute, 60000);
 function openSession(s) {
   if (dialog.open) dialog.close();
   unseen.delete(s.id);
-  session = s;
-  reviewing = "open";
-  page = "History";
+  set({ session: s, reviewing: "open", page: "History" });
   render();
   showAnswer();
   land();
@@ -2353,12 +2390,7 @@ function confirmRestore(v) {
       dialog.addEventListener("cancel", preventClose);
       try {
         for (const s of v.real.history) s.restored = true;
-        clearTimeout(draftTimer);
-        await api.replaceWorkspace(state, v.real);
-        canUndoRestore = true;
-        savedRevision = revision;
-        state.real = v.real;
-        data = state.real;
+        await replaceWorkspace(v.real);
         dialog.close();
         forget();
         go("Overview");
@@ -2482,7 +2514,7 @@ document.addEventListener("change", async (e) => {
     save();
   }
   if (el.id === "period") {
-    range = parseInt(el.value.split(" ")[1]);
+    set({ range: parseInt(el.value.split(" ")[1]) });
     prefs().range = range;
     save();
     render();
@@ -2515,7 +2547,7 @@ document.addEventListener("change", async (e) => {
         };
       if (!current()) return;
       const fill = (value, file) => {
-        if (chosen) newFile = file;
+        if (chosen) set({ newFile: file });
         keepDraft(name, value);
         // Undo can come after leaving the page and returning.
         const field = [...main.querySelectorAll("textarea")].find(
@@ -2589,12 +2621,10 @@ document.addEventListener("input", (e) => {
   if (e.target.form?.id === "log") typed.set(shown, e.target.value);
   if (e.target.dataset.message) {
     shownRecord().draft = e.target.value;
-    revision++;
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(save, 500);
+    saveSoon();
   }
   if (e.target.id === "search") {
-    query = e.target.value;
+    set({ query: e.target.value });
     reset();
     $("#rows").innerHTML = page === "History" ? sessions() : rows();
     const n = $("#rows").querySelectorAll(".record, .item").length;
@@ -2609,7 +2639,7 @@ document.addEventListener("focusin", (e) => {
   const row = e.target.closest('#rows [data-do^="show:"]');
   const id = row?.dataset.do.split(":")[2];
   if (!shown || !id || id === shown) return;
-  shown = id;
+  set({ shown: id });
   drawPane();
   $("#pane").scrollTop = 0;
 });
@@ -2783,19 +2813,20 @@ document.addEventListener("submit", (e) => {
       if (name === "resume") keepFile();
       delete drafts()["profile:" + name];
     }
-    session = {
-      index: agent,
-      id: uuid(),
-      title: agents[agent][0] + (job ? " · " + job.company : ""),
-      config: { ...state.config },
-      date: day(),
-      messages: prompt(agent, v.input, job, data),
-      ...(job ? { job: job.id } : {}),
-      ...(person ? { person: person.id } : {}),
-    };
+    set({
+      session: {
+        index: agent,
+        id: uuid(),
+        title: agents[agent][0] + (job ? " · " + job.company : ""),
+        config: { ...state.config },
+        date: day(),
+        messages: prompt(agent, v.input, job, data),
+        ...(job ? { job: job.id } : {}),
+        ...(person ? { person: person.id } : {}),
+      },
+    });
     data.history.unshift(session);
-    page = "History";
-    reviewing = "open";
+    set({ page: "History", reviewing: "open" });
     delete drafts()["tool:" + agent];
     delete drafts()["role:" + agent];
     generate(session);
@@ -2822,7 +2853,7 @@ document.addEventListener("click", async (e) => {
   if (op.startsWith("hub-")) return hub.act(op, k);
   switch (op) {
     case "nav":
-      agent = null;
+      set({ agent: null });
       go(k);
       break;
     case "palette":
@@ -2899,7 +2930,7 @@ document.addEventListener("click", async (e) => {
       break;
     }
     case "review":
-      reviewing = k;
+      set({ reviewing: k });
       render();
       $(`[data-do="review:${k}"]`).focus();
       break;
@@ -2966,26 +2997,28 @@ document.addEventListener("click", async (e) => {
     }
     case "idle":
       go("Applications");
-      filter = "No next step";
+      set({ filter: "No next step" });
       render();
       break;
     case "stat":
       go(k === "4" ? "Outreach" : "Applications");
-      filter = [
-        "Submitted",
-        "Reached screening",
-        "Reached interview",
-        "Reached offer",
-        "Contacted",
-        "Saved",
-      ][k];
+      set({
+        filter: [
+          "Submitted",
+          "Reached screening",
+          "Reached interview",
+          "Reached offer",
+          "Contacted",
+          "Saved",
+        ][k],
+      });
       render();
       break;
     case "filter":
-      filter = k;
+      set({ filter: k });
       if (lists.includes(page)) {
         keepPref("filter", k);
-        sort = listSort();
+        set({ sort: listSort() });
       }
       reset();
       redraw();
@@ -2997,12 +3030,12 @@ document.addEventListener("click", async (e) => {
       break;
     }
     case "sort":
-      sort = { by: k, down: sort.by === k ? !sort.down : k === "date" };
+      set({ sort: { by: k, down: sort.by === k ? !sort.down : k === "date" } });
       keepPref("sort", sort);
       redraw();
       break;
     case "more":
-      limit += 500;
+      set({ limit: limit + 500 });
       redraw();
       break;
     case "unpick":
@@ -3017,7 +3050,7 @@ document.addEventListener("click", async (e) => {
       confirmRemove(key(), [...picked]);
       break;
     case "clear":
-      query = filter = "";
+      set({ query: "", filter: "" });
       if (lists.includes(page)) keepPref("filter", "");
       render();
       $("#search").focus();
@@ -3063,7 +3096,7 @@ document.addEventListener("click", async (e) => {
     case "demo":
       if (dialog.open) dialog.close();
       forget();
-      data = demo() ? state.real : (state.sample ??= example());
+      set({ data: demo() ? state.real : (state.sample ??= example()) });
       go("Overview");
       save();
       break;
@@ -3074,7 +3107,7 @@ document.addEventListener("click", async (e) => {
       confirmRemove(k, [id]);
       break;
     case "dismiss":
-      notice = "";
+      set({ notice: "" });
       render();
       break;
     case "apply": {
@@ -3110,7 +3143,7 @@ document.addEventListener("click", async (e) => {
       showMark(k);
       break;
     case "markup":
-      changed = k === "changes";
+      set({ changed: k === "changes" });
       render();
       $(`[data-do="markup:${k}"]`).focus();
       break;
@@ -3180,7 +3213,7 @@ document.addEventListener("click", async (e) => {
       dialog.close();
       break;
     case "agent":
-      agent = Number(k);
+      set({ agent: Number(k) });
       go("AI tools");
       break;
     case "prep": {
@@ -3208,7 +3241,7 @@ document.addEventListener("click", async (e) => {
     case "stop": {
       const s = k ? data.history.find((s) => s.id === k) : session;
       if (queue.includes(s)) {
-        queue = queue.filter((x) => x !== s);
+        set({ queue: queue.filter((x) => x !== s) });
         s.error = "Stopped";
         save();
         render();
