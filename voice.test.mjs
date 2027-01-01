@@ -126,7 +126,9 @@ try {
         const text = audio ? `Phrase ${++phrases}.` : "";
         setTimeout(() => this.onmessage({ data: { text } }), 100);
       }
-      terminate() {}
+      terminate() {
+        window.unloaded = true;
+      }
     };
     window.tracks = [];
     const media = navigator.mediaDevices,
@@ -257,6 +259,24 @@ try {
   await p.locator("#story footer .primary").click();
   await says("Story saved");
   assert.equal((await real()).stories[0].text, told);
+
+  // Discarding while speaking also lets go of the model after five minutes.
+  await click("voice");
+  await p.waitForFunction(
+    (told) => document.querySelector("#story [name=text]").value !== told,
+    told,
+  );
+  await p.evaluate(() => {
+    const real = window.setTimeout;
+    window.setTimeout = (run, ms, ...rest) =>
+      real(run, ms === 300000 ? 0 : ms, ...rest);
+    window.restore = () => (window.setTimeout = real);
+  });
+  await click("story-discard");
+  await p.waitForFunction(() => window.unloaded, null, { timeout: 10000 });
+  await p.evaluate(() => restore());
+  assert.equal(await live(), 0);
+  assert.equal(await story.inputValue(), told);
 
   // Leaving the page stops the microphone, and the words are still there.
   const { id } = (await real()).stories[0];

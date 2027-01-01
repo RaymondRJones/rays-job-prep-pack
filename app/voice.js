@@ -108,6 +108,10 @@ export function createVoice({ markdown }) {
     engine?.worker.terminate();
     engine = undefined;
   }
+  function restLater() {
+    clearTimeout(idle);
+    idle = setTimeout(rest, 5 * 60 * 1000);
+  }
   function wake() {
     clearTimeout(idle);
     if (engine) return engine;
@@ -198,6 +202,7 @@ export function createVoice({ markdown }) {
     release(take);
     take = null;
     draw();
+    restLater();
   }
   async function stop(news) {
     const t = take;
@@ -212,8 +217,7 @@ export function createVoice({ markdown }) {
     if (take !== t) return;
     take = null;
     draw();
-    clearTimeout(idle);
-    idle = setTimeout(rest, 5 * 60 * 1000);
+    restLater();
   }
   async function begin(box) {
     hush();
