@@ -22,7 +22,7 @@ import {
 const gap = /\[[^\]]+\]/;
 const input = (x) => x.title + "\n\n" + x.text;
 
-export function createStories({ configure, generate }) {
+export function createStories({ configure, generate, voice }) {
   const stories = () => data.stories ?? [];
   const sessions = (x) =>
     data.history.filter((s) => s.index === 9 && s.story === x.id);
@@ -166,6 +166,7 @@ export function createStories({ configure, generate }) {
  <label>Name<input name="title" value="${esc(value("title"))}" maxlength="200" required pattern=".*\\S.*" placeholder="For example, The migration that almost failed"></label>
  <label>What happened<textarea name="text" required placeholder="What was going on? What did you do yourself, and why that way? What changed, and how do you know?">${esc(value("text"))}</textarea></label>
  <p class="hint" id="story-length">${length(value("text"))}</p>
+ ${voice.bar(draft + "text")}
  <label>What I learned (never sent to AI)<textarea name="lesson" class="short" placeholder="What would you do differently now?">${esc(value("lesson"))}</textarea></label>
  <label class="check"><input type="checkbox" name="use" ${x?.use ? "checked" : ""}>Let AI use this story to draft application answers</label>
  <section class="sent"><h2>Sent to your agent when you score it</h2><ul><li class="check">${icon("check", 14)}<span>The name and what happened. Leave out anything confidential</span></li><li class="check">${icon("check", 14)}<span>Target role${data.target ? ": " + esc(data.target) : ", which you have not set yet"}</span></li><li class="minus">${icon("minus", 14)}<span>Not sent: what you learned, your resume and contacts</span></li></ul><details><summary>Instructions for this tool</summary><p>${esc(prompt(9, "", null, data)[0].content)}</p></details></section>

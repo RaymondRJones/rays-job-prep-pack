@@ -158,4 +158,4 @@ function restore(bytes) {
     throw Error("Invalid backup size.");
   return decode(Buffer.from(bytes));
 }
-module.exports = { workspace, restore };
+module.exports = { workspace, restore, protect, decode, replace };

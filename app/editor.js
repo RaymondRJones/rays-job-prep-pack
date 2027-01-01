@@ -89,6 +89,9 @@ export function createEditor({ rates, sessionRow, show, start, write }) {
         ) +
         "</div>" +
         (jobs ? rates.field(x) : "") +
+        (jobs && data.resumes?.length
+          ? `<label>Resume version<select name="resume"><option value="">Main resume</option>${data.resumes.map((v) => `<option value="${v.id}" ${x.resume === v.id ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>`
+          : "") +
         '<div class="pair">' +
         field("Next step", "next", x.next) +
         field("Next step date", "due", x.due, "date") +

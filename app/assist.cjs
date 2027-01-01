@@ -5,6 +5,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 const {
+  claudeArgs,
   claudeModel,
   claudeUsage,
   eachLine,
@@ -217,12 +218,8 @@ function assistant(root, send) {
         "--allowedTools",
         [...browser, ...(search ? ["WebSearch"] : [])].join(","),
         ...["--strict-mcp-config", "--no-session-persistence"],
-        ...[
-          "--system-prompt-file",
-          "system.md",
-          "--model",
-          model || claudeModel,
-        ],
+        ...["--system-prompt-file", "system.md"],
+        ...claudeArgs(model || claudeModel),
       ],
       cwd,
     );

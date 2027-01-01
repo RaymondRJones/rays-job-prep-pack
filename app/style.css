@@ -2027,3 +2027,30 @@ output .act {
 #apply details .answer {
   margin-top: 16px;
 }
+.said.next {
+  border: 1px dashed var(--line-2);
+  background: none;
+}
+.said.next .quick {
+  margin-top: 8px;
+}
+#version-changes {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.days legend {
+  margin-bottom: 6px;
+}
+.soon-note {
+  display: block;
+  color: var(--amber);
+}

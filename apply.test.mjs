@@ -28,7 +28,8 @@ fs.writeFileSync(
 );
 
 const sent = [];
-let autofills = 0;
+let autofills = 0,
+  release;
 const combo = (id, label, options) =>
   `<label id="${id}-label" for="${id}">${label}*</label><div class="select__control"><span class="shown">Select...</span><input id="${id}" role="combobox" aria-labelledby="${id}-label" aria-required="true"></div><div class="menu" hidden>${options.map((o) => `<div role="option">${o}</div>`).join("")}</div>`;
 // Two past employers, a city to get wrong, and a file box that refuses files.
@@ -82,9 +83,10 @@ const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     sent.push({ company, ...JSON.parse(body) });
+    if (company === "Slow") await new Promise((done) => (release = done));
     res.setHeader("content-type", "text/html");
     return res.end(
-      unclear.includes(company)
+      ["Slow", ...unclear].includes(company)
         ? "<p>Something went wrong.</p>"
         : "<h1>Thank you for applying</h1>",
     );
@@ -291,6 +293,22 @@ try {
   await p.locator("[name=status]").selectOption("Applied");
   assert.notEqual(await p.locator("[name=date]").inputValue(), "2026-01-02");
   await p.keyboard.press("Escape");
+
+  // Closing the dialog while it is being sent leaves a question, not a role
+  // that looks ready to send again.
+  extension();
+  await add("Slow");
+  while (!release) await p.waitForTimeout(50);
+  await p.keyboard.press("Escape");
+  const slow = async () => (await jobs()).find((x) => x.company === "Slow");
+  assert.ok((await slow()).opened);
+  await click("nav:Apply");
+  assert.equal(await p.locator('[aria-label*="at Slow"]').count(), 0);
+  release();
+  // Chrome is watched for a confirmation a while longer.
+  await p.waitForTimeout(9000);
+  assert.ok((await slow()).opened);
+  await click("nav:Applications");
 
   // Several roles run one after another from a single button.
   for (const company of ["Hooli", "Stark"]) {

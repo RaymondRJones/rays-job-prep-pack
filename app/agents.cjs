@@ -101,8 +101,33 @@ const disarm = (text) => text.replaceAll("@", "\uff20");
 const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
 // Web search is only on for tools that send no resume, contacts or profile.
-// Used when nobody chose a Claude model.
-const claudeModel = "claude-sonnet-5-5";
+// Used when nobody chose a Claude model. Every paid plan includes Opus.
+const claudeModel = "claude-opus-5-6";
+// What Claude Code may use when a plan does not include the chosen model. It
+// never falls back to Fable, which costs extra on some plans.
+const claudeArgs = (model) => [
+  ...["--model", model],
+  "--fallback-model",
+  [claudeModel, "claude-sonnet-5-6", "claude-haiku-5-5"]
+    .filter((id) => id !== model)
+    .join(","),
+];
+// The model that answered instead, when the chosen one was not available.
+const replaced = (events) => {
+  const id = events.findLast(
+    (e) => e.type === "system" && e.subtype === "model_fallback",
+  )?.fallback_model;
+  return /^claude-[\w-]{1,80}$/.test(id) ? id : undefined;
+};
+// Puts the newest model of an agent's strongest family first.
+function strongest(models, family) {
+  const version = ({ id }) => family.exec(id)?.[1].split(".").map(Number);
+  const [best] = models.filter(version).sort((a, b) => {
+    const [x, y] = [version(a), version(b)];
+    return y[0] - x[0] || (y[1] ?? 0) - (x[1] ?? 0);
+  });
+  return best ? [best, ...models.filter((m) => m !== best)] : models;
+}
 const providers = {
   "Claude Code": {
     bin: "claude",
@@ -117,13 +142,15 @@ const providers = {
       "--safe-mode",
       ...["--strict-mcp-config", "--no-session-persistence"],
       ...["--system-prompt-file", "system.md"],
-      ...(model ? ["--model", model] : []),
+      ...(model ? claudeArgs(model) : []),
     ],
     answer: ({ out }) => {
-      const r = lines(out).findLast((e) => e.type === "result");
+      const events = lines(out),
+        r = events.findLast((e) => e.type === "result");
       return {
         ...(r?.is_error ? { error: r.result } : { text: r?.result }),
         usage: claudeUsage(r),
+        model: replaced(events),
       };
     },
     progress: (e, now) => {
@@ -149,16 +176,24 @@ const providers = {
     },
     signedIn: async (file) =>
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
-    // The first model is the suggested one. Every plan includes Sonnet.
-    models: async () =>
-      // Exact versions, so people know which one runs. Claude Code cannot list
-      // them, so update these when new ones come out.
-      [
-        { id: claudeModel, name: "Claude Sonnet 5.5" },
-        { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
-        { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
-        { id: "claude-fable-5-1", name: "Claude Fable 5.1" },
-      ],
+    // The first model is the one to start with. Exact versions, so people know
+    // which one runs. Claude Code cannot list them, so update these when new
+    // ones come out.
+    models: async (file) => {
+      const fable = { id: "claude-fable-5-2", name: "Claude Fable 5.2" },
+        others = [
+          { id: claudeModel, name: "Claude Opus 5.6" },
+          { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+          { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+        ];
+      const plan = parse((await run(file, ["auth", "status"])).out);
+      // Fable is the strongest, but only these plans include it. On others
+      // Claude Code bills it as extra usage without asking.
+      // https://support.claude.com/en/articles/15424964
+      return /^(max|ultra)$/i.test(plan?.subscriptionType)
+        ? [fable, ...others]
+        : [...others, { ...fable, name: fable.name + ", may cost extra" }];
+    },
   },
   Codex: {
     bin: "codex",
@@ -208,10 +243,13 @@ const providers = {
     },
     signedIn: async (file) => (await run(file, ["login", "status"])).code === 0,
     models: async (file) =>
-      parse((await run(file, ["debug", "models"])).out)
-        ?.models.filter((m) => m.visibility === "list")
-        .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
-        .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
+      strongest(
+        parse((await run(file, ["debug", "models"])).out)
+          .models.filter((m) => m.visibility === "list")
+          .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+          .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
+        /^gpt-(\d+(?:\.\d+)?)-astra$/,
+      ),
   },
   Gemini: {
     bin: "gemini",
@@ -243,8 +281,11 @@ const providers = {
       }
     },
     models: async (file) =>
-      parse((await run(file, ["models", "list", "-o", "json"])).out)?.map(
-        (m) => ({ id: m.id, name: m.id }),
+      strongest(
+        parse((await run(file, ["models", "list", "-o", "json"])).out).map(
+          (m) => ({ id: m.id, name: m.id }),
+        ),
+        /^gemini-(\d+(?:\.\d+)?)-neon$/,
       ),
   },
 };
@@ -635,8 +676,8 @@ async function ask(config, messages, cwd, signal, web = false, send) {
     cleanup?.();
   });
   const answer = p.answer(result);
-  const { usage } = answer;
-  if (answer.text?.trim()) return { text: rearm(answer.text), usage };
+  const { usage, model } = answer;
+  if (answer.text?.trim()) return { text: rearm(answer.text), usage, model };
   const message =
     answer.error ||
     result.err.match(/^.*error.*$/im)?.[0].trim() ||
@@ -666,6 +707,7 @@ function geminiCleanup(cwd) {
   };
 }
 module.exports = {
+  claudeArgs,
   claudeModel,
   status,
   ask,

@@ -3,8 +3,9 @@
   "version": "1.0.0-alpha.2",
   "description": "Local job search tracker and interview coach",
   "main": "app/main.cjs",
+  "phoneRelay": "https://phone.raymondjones.dev",
   "scripts": {
-    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs && node boards.test.mjs && node updates.test.mjs && node rates.test.mjs && node stories.test.mjs && node quit.test.mjs",
+    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs && node boards.test.mjs && node updates.test.mjs && node rates.test.mjs && node stories.test.mjs && node resumes.test.mjs && node schedules.test.mjs && node phone.test.mjs && node voice.test.mjs && node quit.test.mjs",
     "start": "node build.mjs && electron .",
     "package": "node build.mjs --package",
     "package:signed": "node build.mjs --package --sign"
@@ -22,12 +23,16 @@
     "fflate": "^0.8.4",
     "lucide-static": "^1.97.0",
     "marked": "^18.4.5",
+    "miniflare": "^5.20261217.1",
+    "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "qrcode-generator": "^2.0.4"
   },
   "overrides": {
-    "glob": "^15.0.20"
+    "glob": "^15.0.20",
+    "ws": "^8.23.4"
   },
   "license": "MIT"
 }

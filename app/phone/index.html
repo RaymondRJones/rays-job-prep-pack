@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0a0b0d" />
+    <meta name="robots" content="noindex" />
+    <title>RayJobPrep</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="phone.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icon.svg" alt="" width="28" height="28" />
+      <b>RayJobPrep</b>
+      <span id="status" role="status"></span>
+    </header>
+    <p id="message" role="alert" hidden></p>
+    <main>
+      <section id="intro" hidden></section>
+      <div id="app" hidden>
+        <form id="search">
+          <label for="request">What are you looking for?</label>
+          <input
+            id="request"
+            maxlength="300"
+            enterkeyhint="search"
+            autocomplete="off"
+            placeholder="Remote backend jobs using Go"
+          />
+          <div class="buttons">
+            <button class="primary">Find jobs</button>
+            <button type="button" id="recommended">Recommended for me</button>
+          </div>
+        </form>
+        <div id="busy" role="status" hidden></div>
+        <div id="lists"></div>
+        <button type="button" id="forget" class="quiet">
+          Disconnect this phone
+        </button>
+      </div>
+    </main>
+    <footer hidden><button type="button" class="primary"></button></footer>
+    <dialog aria-labelledby="title"></dialog>
+    <script type="module" src="phone.mjs"></script>
+  </body>
+</html>

@@ -14,6 +14,8 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 | `assist.cjs`                   | Claude Code filling in applications in everyday Chrome         |
 | `boards.cjs`, `companies.json` | Open jobs from employers' public job boards                    |
 | `updates.cjs`                  | Asks GitHub for newer releases                                 |
+| `phone.cjs`                    | Paired phones and the encrypted connection to them             |
+| `speech.cjs`                   | Downloads, checks and deletes the speech model                 |
 
 Everything else in `app` runs in the page.
 
@@ -28,14 +30,20 @@ Everything else in `app` runs in the page.
 | `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach                                                                                                   |
 | `outreach.js`, `submitted.js`                                    | Messages to contacts, and recording a submitted application                                                                 |
 | `sent.js`                                                        | What was sent with an application                                                                                           |
-| `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                                                           |
+| `phone.js`                                                       | Adding phones, and answering them with what `hub.js` allows                                                                 |
+| `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                                   |
 | `hub.js`, `assist.js`, `apply.js`, `answers.js`, `looks.js`      | The Apply page, My details, whether a job is still open and the review before sending, filling in a form, and saved answers |
 | `tools.js`, `agent.js`, `runs.js`, `progress.js`                 | AI tools, choosing an agent, sending and queueing sessions, and live progress                                               |
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                                    |
 | `stories.js`                                                     | Stories, their scores and which questions they cover                                                                        |
+| `voice.js`, `voice-capture.js`, `voice-worker.js`                | Speaking into a text box and reading aloud, hearing the microphone, and turning sound into text                             |
 | `profile.js`, `documents.js`, `resume.js`, `viewer.js`           | Profile, and reading and showing resumes                                                                                    |
+| `resumes.js`                                                     | Resume versions, and which roles use them                                                                                   |
+| `schedules.js`                                                   | Sessions that start at set times while the app is open                                                                      |
 | `settings.js`, `updates.js`, `report.js`                         | Local data, the new version notice and Report a problem                                                                     |
 | `palette.js`, `keyboard.js`, `reminders.js`                      | Search, shortcuts and desktop notifications                                                                                 |
+
+`app/phone` is the page a phone opens. It runs on the phone, served by the relay in `relay`, and shares only `link.mjs` with the app. See [relay/README.md](relay/README.md).
 
 ## Adding things
 

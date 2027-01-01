@@ -67,7 +67,10 @@ export function createHub(ui) {
     }
     redraw();
   }
-  const redraw = () => ui.page() === "Apply" && ui.render();
+  const redraw = () => {
+    if (ui.page() === "Apply") ui.render();
+    ui.changed();
+  };
 
   async function call(step, input, label) {
     const id = crypto.randomUUID();
@@ -95,11 +98,20 @@ export function createHub(ui) {
   // Everything that can be applied to now. Matches come first, best first.
   function ready() {
     const { jobs } = ui.data();
+    // Named after the job, so a choice cannot move to another job when the
+    // list changes.
+    const seen = new Set();
     const fresh = kept()
-      .list.map((x, n) => ({ ...x, key: "match" + n, match: true }))
+      .list.map((x, n) => ({
+        ...x,
+        n,
+        key: "match-" + (x.id ? x.id.replace(/[^\w.-]/g, "_") : n),
+        match: true,
+      }))
       .filter(
         (x) =>
           !x.gone &&
+          !(seen.has(x.key) || !seen.add(x.key)) &&
           // A search for a title, years and stack can return near misses.
           (!kept().asked || x.fits) &&
           !duplicateOf({ ...x, id: "" }, jobs),
@@ -115,21 +127,35 @@ export function createHub(ui) {
       )
       .map((x) => ({ ...x, key: x.id }));
     const fromBoard = board()
-      .list.map((x, n) => ({ ...x, key: "board" + n, board: true }))
-      .filter((x) => !x.gone && !duplicateOf({ ...x, id: "" }, jobs));
+      .list.map((x, n) => ({
+        ...x,
+        n,
+        key: "board-" + (x.channel || "" + n).replace(/[^\w.-]/g, "_"),
+        board: true,
+      }))
+      .filter(
+        (x) =>
+          !x.gone &&
+          !(seen.has(x.key) || !seen.add(x.key)) &&
+          !duplicateOf({ ...x, id: "" }, jobs),
+      );
     return [
       ...saved,
       ...fresh.filter((x) => !duplicateOf({ ...x, id: "" }, fromBoard)),
       ...fromBoard,
     ];
   }
+  // Jobs picked on a phone, as { id, made }. "made" means the phone added the
+  // role, so taking it back removes it. Kept here, like the matches.
+  const picks = () => ui.prefs().phonePicks ?? [];
+  const isPicked = (x) => picks().some((p) => p.id === x.key);
   const chosen = () => ready().filter((x) => on.has(x.key));
   const place = (x) =>
     [x.company, x.location, x.pay, x.posted && "Posted " + posted(x.posted)]
       .filter(Boolean)
       .join(" · ");
   function row(x) {
-    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${on.has(x.key) ? "checked" : ""}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.board ? "Open on the company’s job board" : x.match ? "Matched by Simplify" : "Saved role"}</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply", "", "primary")}</div></div>`;
+    return `<div class="suggestion job"><input type="checkbox" class="pick" data-job="${esc(x.key)}" aria-label="Apply to ${esc(x.name + " at " + x.company)}" ${on.has(x.key) ? "checked" : ""}><div><b>${esc(x.name)}</b><p>${esc(place(x))}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ""}<small>${x.board ? "Open on the company’s job board" : x.match ? "Matched by Simplify" : isPicked(x) ? "Picked on your phone" : "Saved role"}</small></div><div class="quick">${x.channel ? action("hub-open:" + x.key, "Open posting", "external-link") : ""}${action("hub-drop:" + x.key, "Not interested in " + x.name, "x")}${btn("hub-one:" + x.key, "Apply", "", "primary")}</div></div>`;
   }
   function connection() {
     if (link === "connected")
@@ -142,6 +168,12 @@ export function createHub(ui) {
     if (link === "no-agent")
       return `<section class="connect"><h2>Install Claude Code first</h2><p>It fills in the applications for you, with your own Claude account.</p><div class="quick">${btn("config", "Set up Claude Code", "cpu", "primary")}</div></section>`;
     return `<section class="connect next"><div class="row"><div><h2>${link === "signin" ? "Next: sign in to Simplify" : "Next: connect Simplify"}</h2><p>Fills in your resume, contact details and work status, so applications do not ask you. Free.</p></div>${btn("hub-connect", link === "signin" ? "Sign in with Chrome" : "Connect with Chrome", "plug-zap", "primary")}</div><details><summary>What happens</summary><p>Chrome opens Simplify’s sign-in page, and a small window stays open until you are done. This uses Simplify’s official connector for Claude Code, only to read. You can leave <b>Apply and update your profile</b> unticked. RayJobPrep never uses Simplify’s paid Autopilot.</p><p>If it does not open, run these in a terminal, then ${btn("hub-check", "check again", "", "link")}.</p><code>claude mcp add --transport http simplify https://mcp.simplify.jobs/mcp --scope user</code><code>claude mcp login simplify</code></details></section>`;
+  }
+  function fromPhone() {
+    const list = ready().filter(isPicked);
+    return list.length
+      ? `<section class="connect lucky"><div class="row"><div><h2>From your phone</h2><p>${plural(list.length, "job")} you picked ${list.length === 1 ? "is" : "are"} ready to open.</p></div>${btn("hub-phone", "Apply to " + plural(list.length, "job"), "smartphone")}</div></section>`
+      : "";
   }
   function lucky() {
     if (!link || link === "checking") return "";
@@ -193,7 +225,7 @@ export function createHub(ui) {
       heading(
         "Apply",
         "Jobs that are open right now, from the companies’ own job boards. Claude fills in the form, and nothing is sent until you say so.",
-        btn("assist-setup", "My details", "list-checks"),
+        ui.phoneButton() + btn("assist-setup", "My details", "list-checks"),
       ) +
       ui.usage("Claude Code") +
       ui.assist.card() +
@@ -208,6 +240,7 @@ export function createHub(ui) {
       (problemText
         ? `<div class="notice warn">${esc(problemText)}${btn("hub-clear", "Dismiss")}</div>`
         : "") +
+      fromPhone() +
       lucky() +
       pending() +
       `<section class="review"><div class="row"><h2>Open jobs</h2>${searching ? "<small>Checking company job boards…</small>" : board().checked ? `<small>${board().checked.toLocaleString("en-US")} jobs at ${board().companies} companies checked ${esc(ago(board().at).toLowerCase())}</small>` : ""}</div>${
@@ -235,14 +268,18 @@ export function createHub(ui) {
     ui.problem("Exit the sample data first. Simplify uses your real account.");
     return false;
   };
-  async function matches(quiet) {
+  // "request" comes from a phone. An empty one means what Simplify recommends.
+  async function matches(quiet, request) {
     if (!real() || busy) return false;
-    const { by, title, years, stack } = aim(),
-      asked = aimKey();
+    const typed = request !== undefined;
+    const { title, years, stack } = aim(),
+      by = typed ? "phone" : aim().by,
+      asked = typed ? request : aimKey();
     const r = await call(
       "matches",
       {
         count: 20,
+        ...(request ? { aim: { request } } : {}),
         ...(by === "mine"
           ? {
               aim: { title, years: years === "" ? null : Number(years), stack },
@@ -251,7 +288,9 @@ export function createHub(ui) {
       },
       by === "mine"
         ? "Looking for " + title + " jobs"
-        : "Reading your job matches",
+        : request
+          ? "Looking for " + request
+          : "Reading your job matches",
     );
     if (r.error) return false;
     on.clear();
@@ -463,6 +502,100 @@ export function createHub(ui) {
       ]);
   }
   const find = (key) => ready().find((x) => x.key === key);
+
+  // What a phone can see and do: find jobs, pick some for this computer, and
+  // say which ones were applied to. It never gets notes, contacts or resumes.
+  const short = (v) => String(v ?? "").slice(0, 200);
+  const card = (x) => ({
+    key: x.key,
+    name: short(x.name),
+    company: short(x.company),
+    place: short(
+      [x.location, x.pay, x.posted && "Posted " + posted(x.posted)]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    why: short(x.why),
+    url: (ui.link(x.channel) || "").slice(0, 1000),
+  });
+  const waiting = () =>
+    picks().flatMap((p) => {
+      const job = ui.data().jobs.find((x) => x.id === p.id);
+      return job?.status === "Saved" ? [job] : [];
+    });
+  const refuse = (error) => ({ error });
+  const unsaved = "Your computer could not save this.";
+  const phone = {
+    state() {
+      if (ui.demo()) return { sample: true };
+      if (!link) check();
+      return {
+        link: link || "checking",
+        busy: busy?.label ?? "",
+        problem: short(problemText),
+        jobs: ready()
+          .filter((x) => !isPicked(x))
+          .slice(0, 60)
+          .map(card),
+        picks: waiting()
+          .slice(0, 60)
+          .map((x) => ({ ...card({ ...x, key: x.id }), opened: !!x.opened })),
+      };
+    },
+    async find(request) {
+      if (ui.demo()) return refuse("Your computer is showing sample data.");
+      if (link !== "connected")
+        return refuse("Connect Simplify on your computer first.");
+      if (busy) return refuse("Your computer is busy. Try again in a moment.");
+      const ok = await matches(true, request);
+      return ok ? { found: ready().filter((x) => x.match).length } : {};
+    },
+    stop: () => busy && api.cancel(busy.id),
+    async pick(keys, name) {
+      if (ui.demo()) return refuse("Your computer is showing sample data.");
+      const list = ready().filter((x) => keys.includes(x.key) && !isPicked(x));
+      if (!list.length || list.length !== keys.length)
+        return refuse("The list has changed. Choose again.");
+      const added = list.map((x) => ({
+        id: keep(x).id,
+        made: !!(x.match || x.board),
+      }));
+      ui.prefs().phonePicks = [
+        ...added,
+        ...waiting().map((x) => picks().find((p) => p.id === x.id)),
+      ];
+      const ok = await ui.save();
+      redraw();
+      if (!ok) return refuse(unsaved);
+      ui.notify(plural(list.length, "job") + " picked on " + name);
+      return { picked: list.length };
+    },
+    async unpick(id) {
+      const pick = picks().find((p) => p.id === id);
+      if (ui.demo() || !pick) return refuse("That job is no longer waiting.");
+      const store = ui.data(),
+        job = store.jobs.find((x) => x.id === id);
+      ui.prefs().phonePicks = picks().filter((p) => p !== pick);
+      // Anything added to it since then is worth keeping.
+      const touched = job?.opened || job?.notes || job?.next || job?.due;
+      if (pick.made && job?.status === "Saved" && !touched)
+        store.jobs = store.jobs.filter((x) => x !== job);
+      const ok = await ui.save();
+      redraw();
+      return ok ? {} : refuse(unsaved);
+    },
+    async applied(id, name) {
+      const job = waiting().find((x) => x.id === id);
+      if (ui.demo() || !job) return refuse("That job is no longer waiting.");
+      update(job, { status: "Applied", date: day() });
+      ui.prefs().phonePicks = picks().filter((p) => p.id !== id);
+      const ok = await ui.save();
+      redraw();
+      if (!ok) return refuse(unsaved);
+      ui.notify(job.company + " marked as applied on " + name);
+      return {};
+    },
+  };
   const open = async (url) => {
     if ((await api.open(url, "default")) !== true)
       ui.problem("Couldn’t open your browser.");
@@ -483,13 +616,14 @@ export function createHub(ui) {
       redraw();
     },
     "hub-apply": () => apply(chosen()),
+    "hub-phone": () => apply(ready().filter(isPicked)),
     "hub-one": (key) => apply([find(key)]),
     "hub-open": (key) => open(find(key).channel),
     "hub-drop": (key) => {
       const x = find(key);
       if (!x.match && !x.board)
         return ui.dismiss(ui.data().jobs.find((j) => j.id === key));
-      const match = (x.board ? board() : kept()).list[Number(key.slice(5))];
+      const match = (x.board ? board() : kept()).list[x.n];
       match.gone = true;
       ui.save();
       redraw();
@@ -551,6 +685,7 @@ export function createHub(ui) {
   return {
     page,
     actions,
+    phone,
     manual,
     pick(key, checked) {
       for (const x of key === "all" ? ready() : [{ key }])

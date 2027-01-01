@@ -12,7 +12,11 @@ const child = spawn(
     "--remote-debugging-port=9377",
     "--use-mock-keychain",
   ],
-  { stdio: "inherit" },
+  {
+    stdio: "inherit",
+    // Nothing listens here. Making a code still loads the phone files.
+    env: { ...process.env, RAY_PHONE_RELAY: "http://127.0.0.1:9" },
+  },
 );
 let browser;
 try {
@@ -31,6 +35,8 @@ try {
   assert.ok(
     await page.locator(".brand img").evaluate((img) => img.naturalWidth > 0),
   );
+  const phone = await page.evaluate(() => api.phonePair());
+  assert.ok(phone.pairing?.link.startsWith("http://127.0.0.1:9/#"));
   await page.screenshot({ path: "dist/smoke.png" });
   console.log("Packaged app opens");
 } finally {

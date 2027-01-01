@@ -9,7 +9,7 @@ Compared January 1, 2027, by reading code and documentation. Neither app was run
 
 T3 Code manages coding agents across many repositories and devices. RayJobPrep runs agents for one person's job search. A T3 Code feature is listed as a gap only if it helps that person find, apply for or prepare for a job.
 
-**Done on this branch:** #1, #3, #4, #5, the repository clean-up and the missing follow-up. Their rows describe the app before the change.
+**Done:** #1, #3, #4, #5, #7, #9, #11, #13, the Mock interview part of #2, the repository clean-up and the missing follow-up. Their rows describe the app before the change.
 
 Effort is a rough size: **S** touches one or two files, **M** adds a feature module or a saved field, **L** changes how the app runs.
 
@@ -97,7 +97,7 @@ All done:
 
 1. #2, the biggest gain for engineers.
 2. #6, before changing more prompts.
-3. #8, then #7, so scheduled results have a place to go.
+3. #8, so scheduled results have a place to go.
 
 [composer]: https://github.com/pingdotgg/t3code/blob/3167f189774be4ee090182b67bdd43b5382c7188/docs/user/composer.md
 [updating]: https://github.com/pingdotgg/t3code/blob/3167f189774be4ee090182b67bdd43b5382c7188/docs/user/updating.md

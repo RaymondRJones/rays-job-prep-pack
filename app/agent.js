@@ -66,7 +66,7 @@ export function createAgent({ count }) {
       const now = a.name === state.config.provider ? state.config.model : "";
       const models = a.models.map((m, i) => [
         m.id,
-        m.name + (i ? "" : ", suggested"),
+        m.name + (i ? "" : ", strongest on your plan"),
       ]);
       if (now && !models.some(([id]) => id === now))
         models.unshift([now, modelName(now)]);
