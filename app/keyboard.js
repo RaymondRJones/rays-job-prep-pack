@@ -29,7 +29,13 @@ export function createKeyboard({
     const step = { ArrowDown: 1, ArrowUp: -1, ...(keys && { j: 1, k: -1 }) }[
       e.key
     ];
-    if (e.key === "Escape" && !dialog.open && shown && e.target.id !== "search")
+    if (
+      e.key === "Escape" &&
+      !dialog.open &&
+      shown &&
+      $("#pane") &&
+      e.target.id !== "search"
+    )
       closePane();
     // E edits and X dismisses the row with focus, or the open record.
     if (keys && e.target.closest("#browse") && ["e", "x"].includes(e.key)) {

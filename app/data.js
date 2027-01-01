@@ -1,5 +1,29 @@
 const scale =
   "Scale: 1-3 hurts the candidate, 4-6 understandable but generic, 7-8 clear, specific and defensible with one gap left, 9-10 a recruiter for the target role gets it in one read. Never raise a score for something unconfirmed.";
+// The same honesty rules as the resume and LinkedIn prompt in
+// github.com/RaymondRJones/rays-job-prep-package.
+const honest =
+  "Trust what the candidate states plainly, such as led or cutting, and never soften it. Where the text leaves it unclear, never turn team work into personal work: use cut, reduced or increased only for what the candidate did and measured, built X, supporting the team's Y for a part of a team result, about for estimates and targeting for goals. Describe unlaunched work as the finished part and its purpose, never as a launch. Never suggest a number or ask the candidate to guess one.";
+// What a behavioral story is scored on, and the kinds of question it can answer.
+export const criteria = [
+  "Context",
+  "Ownership",
+  "Actions",
+  "Judgment",
+  "Results",
+  "Reflection",
+  "Clarity",
+];
+export const themes = [
+  "Leadership",
+  "Teamwork",
+  "Conflict",
+  "Failure",
+  "Ambiguity",
+  "Pressure",
+  "Initiative",
+  "Technical depth",
+];
 export const agents = [
   [
     "Resume checker",
@@ -7,9 +31,11 @@ export const agents = [
     "Strengthen bullets and check role fit.",
     "Resume text",
     "Review resume",
-    "Review the resume against the target. Start with an overall score out of 10 and one sentence of reasoning. Then a scorecard table with every bullet and exactly these columns: Bullet, Score, What is missing, Rewrite, Reason. Quote each bullet word for word. Reason says in one sentence why the rewrite works better for the target role. " +
+    "Review the resume against the target. Start with an overall score out of 10 and one sentence of reasoning. Right after it, write the numbers check: count the bullets with a number of any kind, a result, a scale or a scope, per role and overall, such as 4 of 14 bullets have a number, and write LOW ON NUMBERS if fewer than half have one or the most recent role has fewer than two. Then a table with every bullet and exactly these columns: Bullet, Score, Necessity, What is missing, Rewrite, Reason. Quote each bullet word for word. Necessity is how much the fix matters from 1 (cosmetic) to 10 (a strong resume is impossible without it). What is missing names the most useful gap among action, system, how it was built, scope, impact and evidence. Reason says in one sentence why the rewrite works better for the target role. " +
       scale +
-      " Leave bullets scoring 8 or higher unchanged. Rewrites use only existing facts, stay under 30 words and put any missing fact in [brackets] as a question. Numbers check: count bullets with a number and write LOW ON NUMBERS if fewer than half have one or the most recent role has fewer than two. Finish with the three most important improvements, ATS readability issues and questions to verify.",
+      " " +
+      honest +
+      " Leave bullets scoring 8 or higher unchanged. Rewrites use only existing facts, stay under 30 words, start with a true action verb, put the strongest detail early, say what the thing was before naming technology, replace internal names with words an outside recruiter knows, and put each missing fact in [brackets] as a short question exactly where the fact belongs, at most two in one rewrite, such as cutting failed invoices by [what percent?]. If a bullet mixes two projects, say so and keep each result with its own project. Then a table with the columns Area, Score, What would raise it, with one row for each role and for clarity, ownership, evidence, fit to the target role and ease of scanning. Finish with the three most important improvements, the bullets most likely to have a real number behind them with the kind of number and where to look it up (dashboards, performance reviews, pull requests, launch notes, tickets), ATS readability issues and questions to verify.",
   ],
   [
     "LinkedIn checker",
@@ -17,9 +43,11 @@ export const agents = [
     "Polish your headline and profile.",
     "LinkedIn profile text",
     "Review profile",
-    "Audit the profile. Start with a scorecard table for headline, About, experience and search terms: score, reason, and necessity of the fix from 1 (cosmetic) to 10 (a strong profile is impossible without it). " +
+    "Audit the profile. Start with an overall score out of 10, weighted toward what recruiters search and see first: headline, current experience and skills. Then a scorecard table with the columns Section, Score, Reason, Necessity, for headline, About, experience, skills, location, education and certifications, featured and projects, and privacy. Necessity is from 1 (cosmetic) to 10 (a strong profile is impossible without it). Write Not scored for anything the text does not show, and never guess it. " +
       scale +
-      " If a resume is present, add a consistency table of every mismatch in titles, dates, employers and claims, marked P0 (contradiction a recruiter would catch), P1 or P2. Suggest a truthful headline and About rewrite that claim nothing the resume or profile does not support. Put them in a rewrites table with exactly these columns: Original, Rewrite, Reason, Necessity. Original is copied word for word from the profile, one paragraph per row. Put any missing fact in [brackets] as a question.",
+      " " +
+      honest +
+      " If a resume is present, add a consistency table of every mismatch in titles, dates, employers and claims, marked P0 (contradiction a recruiter would catch), P1 or P2. The headline needs a recognizable target title, a specialty and a few supported skills. The first two lines of About say who the candidate is and which roles fit. Name skills that pull the profile away from the target, and target skills the resume proves but the profile lacks. Suggest a truthful headline and About rewrite that claim nothing the resume or profile does not support. Put them in a rewrites table with exactly these columns: Original, Rewrite, Reason, Necessity. Original is copied word for word from the profile, one paragraph per row. Put any missing fact in [brackets] as a question. Finish with a short list to check on LinkedIn itself, because this text cannot show it: photo and banner, profile address, Open to Work and who can see it, job preferences, saved resumes, and whether an edit would notify the network.",
   ],
   [
     "Mock interview",
@@ -35,7 +63,7 @@ export const agents = [
     "Draft a personal introduction.",
     "Recipient and context",
     "Draft message",
-    "Draft a concise, personal recruiter message under 100 words plus a connection note under 300 characters. Use a specific reason for contact and a low-pressure ask.",
+    "Draft a recruiter message of 80 to 110 words with a subject under 60 characters, plus a connection note under 300 characters. The reader skims on a phone and is usually not an engineer. First sentence: one specific reason for writing to this person, taken from the supplied context, without compliments such as loved your post. Then up to two plain results from the resume that suit their team, with one number each if the resume has it, and no tool names or jargon beyond one or two words from the role. End with one low-pressure question. Claim only what the resume says, do not round numbers up, and do not mention shared contacts unless the candidate did. If the context gives no specific reason for writing, ask for one in [brackets].",
   ],
   [
     "Interview prep",
@@ -76,6 +104,18 @@ export const agents = [
     "Location and preferences",
     "Find roles",
     "Use web search to find up to 15 current job openings for the target role and preferences. Start with one sentence on what you searched for. Then a table with exactly these columns: Role, Company, Location, Pay, Posted, Link, Why it fits. One row per opening, best fit first. Link is the full address of that one posting, copied exactly from a search result. Never build or guess an address. Prefer the employer's own careers page, then Greenhouse, Lever or Ashby, then job boards. Leave out openings that look closed or have no link of their own. Write Unknown for a location, pay or date the source does not state. If you find fewer than 15, list fewer. Finish with one sentence on how to widen or narrow the search.",
+  ],
+  [
+    "Story coach",
+    "book-open",
+    "Score a work story and learn what would make it stronger.",
+    "Story",
+    "Score story",
+    "Score one behavioral story the candidate tells about their own work, then help them improve it. Start with the overall score written exactly like **Overall: 6/10.** and one sentence on what decides it. Then a table with exactly these columns: Criterion, Score, Evidence, What would raise it. Use one row for each of these, in this order. Context: the situation and stakes are clear within two sentences. Ownership: what the candidate did is separate from what the team did. Actions: specific steps, not duties. Judgment: options, tradeoffs and why this choice. Results: what changed and how they know. Reflection: what they learned and did differently afterwards. Clarity: one thread, under two minutes out loud, plain words. Scores are whole numbers from 1 to 10 for the level of the target role. 1-3 missing or misleading, 4-6 present but generic, 7-8 specific and defensible with one gap left, 9-10 nothing to add or cut. Score only what the story says, not how polished it sounds. A true result without a number can still score 8. The overall score is at most two points above the lower of Ownership and Results. Evidence is a short passage copied word for word, or None. What would raise it is one short sentence. Then a table with exactly these columns: Theme, Fit, Question it answers. List one to three themes from " +
+      themes.join(", ") +
+      ". Fit is Strong or Possible. Then use exactly these headings. ## Stronger version: the same story in first person, in the candidate's own voice, under 280 words, as plain paragraphs. Use only facts from the story and put every missing fact in [brackets] as a question. " +
+      honest +
+      " ## Questions to reflect on: three questions about this candidate's own decisions. ## Likely follow-ups: three questions an interviewer would ask next. ## Where to use it: two application or essay questions it fits. ## Keep private: anything that looks confidential, or Nothing found.",
   ],
 ];
 // Tools that may search the web. They never get the resume, LinkedIn text or
@@ -278,6 +318,98 @@ Software Engineer, Contoso, 2018 to 2021
       ],
     },
   ];
+  // Two scored stories and one waiting to be scored.
+  data.stories = [
+    [
+      "Getting two teams to agree on one API",
+      "Mobile and web each wanted their own search API. I wrote down what both needed, found that most of it was the same, and proposed one API with two small extensions. Mobile disagreed because of response size, so I measured it with them and we added field selection. Both teams launched on it.",
+      "Measuring together ended the argument faster than another meeting.",
+    ],
+    [
+      "The migration I had to roll back",
+      "I moved our largest service to Kubernetes on a Friday and error rates went up. I rolled it back within minutes, told the other teams, and found that I had not tested the connection limits. I added a load test and a checklist, then moved the other 13 services without another incident.",
+      "Test limits, not only features. Never ship on a Friday.",
+    ],
+    [
+      "Taking over on-call",
+      "Our on-call rotation was noisy and nobody owned it. I started sorting the alerts each week.",
+      "",
+    ],
+  ].map(([title, text, lesson], i) => ({
+    ...{ id: crypto.randomUUID(), date: day(-12 - i), title, text, lesson },
+    use: false,
+  }));
+  const [api, rollback] = data.stories;
+  const scored = (story, ago, overall, why, scores, fits) => ({
+    id: crypto.randomUUID(),
+    index: 9,
+    title: "Story coach · " + story.title,
+    config: { provider: "", model: "" },
+    date: day(-ago),
+    error: "",
+    story: story.id,
+    messages: [
+      ...prompt(9, story.title + "\n\n" + story.text, null, data),
+      {
+        role: "assistant",
+        content: `**Overall: ${overall}/10.** ${why}
+
+| Criterion | Score | Evidence | What would raise it |
+| --- | --- | --- | --- |
+${criteria.map((name, n) => `| ${name} | ${scores[n][0]} | ${scores[n][1]} | ${scores[n][2]} |`).join("\n")}
+
+| Theme | Fit | Question it answers |
+| --- | --- | --- |
+${fits.map((row) => `| ${row.join(" | ")} |`).join("\n")}
+
+## Questions to reflect on
+
+- What did you almost do instead, and why did you not?
+- Who would tell this story differently?
+- What do you do now because of it?`,
+      },
+    ],
+  });
+  data.history.push(
+    scored(
+      rollback,
+      10,
+      7,
+      "You own the mistake and show what changed afterwards.",
+      [
+        [7, "our largest service", "Say who was affected"],
+        [9, "I had not tested the connection limits", ""],
+        [7, "rolled it back within minutes", "Say how you found the cause"],
+        [6, "None", "Explain why you chose that day and order"],
+        [8, "13 services without another incident", ""],
+        [8, "added a load test and a checklist", ""],
+        [7, "None", "Cut one detail from the middle"],
+      ],
+      [
+        ["Failure", "Strong", "Tell me about a mistake you made"],
+        ["Technical depth", "Possible", "Describe a hard migration"],
+      ],
+    ),
+    scored(
+      api,
+      11,
+      6,
+      "Your part is clear, but the result has no evidence yet.",
+      [
+        [7, "each wanted their own search API", "Say why it mattered"],
+        [8, "I wrote down what both needed", ""],
+        [7, "I measured it with them", "Name what you measured"],
+        [7, "proposed one API with two small extensions", "Name the cost"],
+        [4, "Both teams launched on it", "Say what it saved or sped up"],
+        [4, "None", "Say what you do differently now"],
+        [7, "None", ""],
+      ],
+      [
+        ["Conflict", "Strong", "Tell me about a disagreement with a team"],
+        ["Leadership", "Possible", "How do you lead without authority?"],
+      ],
+    ),
+  );
   return data;
 }
 export function prompt(index, text, job, data) {
@@ -290,7 +422,7 @@ export function prompt(index, text, job, data) {
       title: job.name,
       description: web ? "" : job.notes,
     },
-    resume: index !== 0 && index !== 5 && !web ? data.resume : undefined,
+    resume: ![0, 5, 9].includes(index) && !web ? data.resume : undefined,
     input: text,
   };
   return [
