@@ -45,9 +45,6 @@ export function suggest(x, people = []) {
   const notes = (x.log ?? []).map((e) => e.note ?? "");
   if (notes.some((text) => /\breferred (me|by)\b/i.test(text)))
     return { way: "Referral", why: "your timeline mentions a referral" };
-  // The Apply page keeps the job's Simplify ID and link once Autopilot ran.
-  if (x.simplify && x.runUrl)
-    return { way: "Simplify", why: "Simplify Autopilot sent it" };
   if (notes.some((text) => text.startsWith("Imported from Simplify.")))
     return { way: "Simplify", why: "it came from your Simplify tracker" };
   if (notes.some((text) => text.startsWith("Matched by Simplify.")))

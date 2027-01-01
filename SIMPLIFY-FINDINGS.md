@@ -6,9 +6,13 @@ Tested December 31, 2026 on Windows at `ce78fcf`, using the real app, a throwawa
 
 ## Official connector
 
-Added later. Simplify's [terms](https://simplify.jobs/terms) forbid automated access to its site, except through features it provides for that. It provides a connector for Claude Code and other agents, so matches, the tracker and Autopilot go through it, and RayJobPrep never reads Simplify's pages. The tool names come from [its setup guide](https://simplify.jobs/mcp/setup.md).
+Added later. Simplify's [terms](https://simplify.jobs/terms) forbid automated access to its site, except through features it provides for that. It provides a connector for Claude Code and other agents, so matches and the tracker go through it, and RayJobPrep never reads Simplify's pages. The tool names come from [its setup guide](https://simplify.jobs/mcp/setup.md).
 
-Tested with stand-ins for Simplify and the AI provider: the real Claude Code only ran the tools each step allows. Not tested: signing in, real matches or a real Autopilot application.
+Tried with a real free account on January 1, 2027:
+
+- Signing in only works from a real terminal. Claude Code stops at once otherwise, so the app opens a small window for it.
+- Reading 20 matches took about 33 seconds. Every match links to a page on simplify.jobs, and job details give no employer address either. Since that site may not be automated, matches open in everyday Chrome.
+- Autopilot costs one credit per application. Free accounts get credits only on days after viewing five matches, and Simplify+ is a paid plan. RayJobPrep does not use Autopilot.
 
 Still open: in Chrome, RayJobPrep presses the autofill button of the Simplify extension. Ask Simplify whether its terms allow that before relying on it.
 

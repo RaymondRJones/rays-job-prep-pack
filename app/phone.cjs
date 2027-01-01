@@ -9,7 +9,7 @@ const PAIRING = 10 * 60 * 1000,
   // A phone nobody used for this long has to be added again.
   UNUSED = 60 * 24 * 60 * 60 * 1000;
 // Everything a phone may ask for. app/phone.js answers.
-const asks = ["state", "find", "stop", "prepare", "submit", "check"];
+const asks = ["state", "find", "stop", "pick", "unpick", "applied"];
 const text = (v, max) =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 

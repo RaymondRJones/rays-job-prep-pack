@@ -41,12 +41,10 @@ export function createApply(ui) {
       `<p class="working" role="status">${esc(text)}</p>`,
     );
   // Starts the next role once the browser reports that the dialog closed.
-  let waiting = null,
-    upNext = [];
+  let waiting = null;
   dialog.addEventListener("close", () => {
     const start = waiting;
     waiting = null;
-    upNext = [];
     if (dialog.open) {
       // Another dialog was opened meanwhile. Do not take its place.
       if (start) toast("Paused. Open Apply to continue.");
@@ -68,7 +66,6 @@ export function createApply(ui) {
   function next() {
     const left = rest;
     rest = [];
-    upNext = left;
     if (left.length)
       waiting = () => {
         rest = left.slice(1);
@@ -344,30 +341,12 @@ export function createApply(ui) {
     next();
   }
   return {
-    begin: (job, sure) => {
-      const record = getData().jobs.find((x) => x.id === job.id);
-      if (record && ui.sending(job.id))
-        return toast("Autopilot is sending this one now.");
-      if (record?.run && !sure)
-        return modal(
-          "Apply to " + job.company + " again?",
-          "<p>Autopilot already has this application, or may have submitted it. Check your applications in Simplify first. Applying again could send it twice.</p>",
-          () => {
-            dialog.close();
-            record.run = "";
-            save();
-            render();
-            setTimeout(() => begin(job));
-          },
-          "It was not submitted, apply",
-        );
+    begin: (job) => {
       total = 1;
       rest = [];
       return begin(job);
     },
     beginAll,
-    // Whether a role is being applied to in Chrome, or is next in line.
-    has: (id) => [current?.job, ...rest, ...upNext].some((x) => x?.id === id),
     skip,
     manage,
     done: () => finish(current.job, current.data),

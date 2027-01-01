@@ -1,4 +1,4 @@
-// A phone finding jobs and applying through the real relay, which runs here in
+// A phone finding and picking jobs through the real relay, which runs here in
 // Cloudflare's own local runtime. Simplify is a stand-in, as in
 // simplify.test.mjs. Nothing leaves this computer.
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
@@ -15,7 +15,7 @@ const log = path.join(tmp, "calls.jsonl");
 const world = path.join(tmp, "world.json");
 fs.mkdirSync(bin);
 const job = (id, title, company, more) => ({
-  ...{ id, title, company, autopilot: true, fits: true, location: "Remote" },
+  ...{ id, title, company, fits: true, location: "Remote" },
   ...{ pay: "$150k", url: "https://jobs.example.com/" + id, posted: "Dec 30" },
   ...{ why: "Fits your stack", ...more },
 });
@@ -29,25 +29,13 @@ set({
   matches: [
     job("j1", "Platform Engineer", "Globex"),
     job("j2", "<img src=x onerror=alert(1)>", "Initech"),
-    job("j3", "Data Engineer", "Hooli", { autopilot: false }),
+    job("j3", "Data Engineer", "Hooli"),
   ],
   typed: [
     job("t1", "Go Developer", "Soylent"),
     job("t2", "Go Engineer", "Tyrell"),
     job("t3", "Chef", "Diner", { fits: false }),
   ],
-  ready: {
-    missing: [],
-    credits: 9,
-    resumes: [
-      { id: "r1", name: "Old" },
-      { id: "r2", name: "Main", main: true },
-    ],
-  },
-  apply: {
-    t1: { submission: "s1", status: "SUBMITTED" },
-    t2: { submission: "s2", status: "QUEUED" },
-  },
 });
 fs.writeFileSync(
   path.join(bin, "fake.cjs"),
@@ -55,18 +43,13 @@ fs.writeFileSync(
 const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
 if(a==="auth status")say({loggedIn:true});
 else if(a==="mcp get simplify")say("Status: Connected\\nURL: https://mcp.simplify.jobs/mcp");
-else{const input=fs.readFileSync(0,"utf8");fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(input)+"\\n");
+else{const input=fs.readFileSync(0,"utf8");fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({input,tools:process.argv[process.argv.indexOf("--allowedTools")+1]})+"\\n");
 const use=(name,out,input={})=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
 const end=(v)=>say({type:"result",is_error:false,result:JSON.stringify(v)});
 say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connected"}]});
 if(input.includes("search_jobs")){const found=input.includes("request from me")?w.typed:w.matches;
-use("search_jobs",JSON.stringify({items:w.real??found.map((x)=>({...x,auto_apply_enabled:x.autopilot}))}));end(found)}
-else if(input.includes("get_auto_apply_credits")){use("get_auto_apply_settings","Tailor resume: on");end(w.ready)}
-else if(/^I confirmed/.test(input)){const id=input.match(/job ID "([^"]+)"/)[1],{slow,hold,other,said,...r}=w.apply[id];
-if(hold)require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},9000)"],{detached:true,stdio:"ignore"}).unref();
-setTimeout(()=>{use("auto_apply_to_job",said??JSON.stringify(r),{req:{posting_id:other??id}});end(r)},slow??0)}
-else if(input.includes("get_application_status")){use("get_application_status",JSON.stringify(w.status));end(w.status)}}`,
+use("search_jobs",JSON.stringify({items:w.real??found}));end(found)}}`,
 );
 const windows = process.platform === "win32";
 const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;
@@ -75,11 +58,12 @@ fs.writeFileSync(
   windows ? `@${fake} %*\r\n` : `#!/bin/sh\nexec ${fake} "$@"\n`,
   { mode: 0o755 },
 );
-const calls = () =>
+const logged = () =>
   fs.existsSync(log)
     ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
     : [];
-const sent = () => calls().filter((x) => /^I confirmed/.test(x));
+const calls = () => logged().map((x) => x.input);
+const tools = () => logged().map((x) => x.tools);
 
 const relay = new Miniflare(
   convertV4MiniflareOptions({
@@ -123,8 +107,6 @@ const jobs = () =>
   p.evaluate(() => api.load().then((v) => v.current.real.jobs));
 const shot = (page, name) =>
   page.screenshot({ path: path.join(tmp, name + ".png") });
-const busy = () =>
-  p.evaluate(() => !!document.querySelector(".review .spin, .pending .spin"));
 const until = async (check, what) => {
   for (let i = 0; i < 150; i++) {
     if (await check()) return;
@@ -268,9 +250,10 @@ try {
   await p.getByText("Connected now").waitFor();
   await shot(p, "paired");
   await shot(phone, "phone-jobs");
-  // A job title stays text, and one that needs Chrome cannot be picked.
+  // A job title stays text, and nothing is picked beforehand.
   assert.equal(await phone.locator("#lists img").count(), 0);
-  assert.equal(await phone.locator("#lists input").count(), 2);
+  assert.equal(await phone.locator("#lists input").count(), 3);
+  assert.equal(await phone.locator("#lists input:checked").count(), 0);
   await p.keyboard.press("Escape");
 
   // What is typed on the phone reaches Simplify, and only good fits return.
@@ -280,35 +263,45 @@ try {
   assert.match(calls().at(-1), /request from me: "remote Go jobs"/);
   assert.equal(await phone.getByText("Diner").count(), 0);
 
-  // Nothing is sent before the last step on the phone.
-  await phone.locator(".job", { hasText: "Soylent" }).locator("input").check();
-  await phone.locator(".job", { hasText: "Tyrell" }).locator("input").check();
+  // Picked jobs wait on the computer, where the person applies.
+  for (const name of ["Soylent", "Tyrell"])
+    await phone.locator(".job", { hasText: name }).locator("input").check();
   await shot(phone, "phone-picked");
-  await phone.locator("footer button").click();
-  await phone.getByText("it can’t be undone").waitFor();
-  assert.equal(await phone.locator("#resume").inputValue(), "r2");
-  assert.match(await phone.locator("dialog").innerText(), /2 of your 9 credit/);
-  assert.equal(sent().length, 0);
-  await shot(phone, "phone-confirm");
-  await phone.getByText("Submit 2 applications").click();
-  await phone.getByText("Recently applied").waitFor();
-  await phone.getByText("Autopilot is working on it").waitFor();
-  assert.equal(sent().length, 2);
-  assert.match(sent()[0], /"t1".*"r2".*Tailor resume: on/);
+  await phone.getByText("Save 2 jobs for my computer").click();
+  await phone.getByText("Waiting on your computer").waitFor();
   const at = async (name) => (await jobs()).find((x) => x.company === name);
-  assert.equal((await at("Soylent")).status, "Applied");
-  assert.equal((await at("Tyrell")).run, "s2");
-  await shot(phone, "phone-sent");
-  set({ status: { submission: "s2", status: "SUBMITTED" } });
-  await phone.getByText("Check", { exact: true }).click();
-  await until(
-    async () => (await at("Tyrell")).status === "Applied",
-    "the status check",
+  assert.equal((await at("Soylent")).status, "Saved");
+  await p.keyboard.press("Escape");
+  await p.getByRole("heading", { name: "From your phone" }).waitFor();
+  assert.equal(await p.getByText("Picked on your phone ·").count(), 2);
+  await shot(p, "from-phone");
+  await shot(phone, "phone-waiting");
+  await click("hub-phone");
+  assert.match(
+    await p.locator("dialog").innerText(),
+    /Apply to 2 jobs[^]*Soylent[^]*before anything is sent/,
   );
+  await p.keyboard.press("Escape");
+  // Saying that one was applied to takes a second yes.
+  const soylent = phone.locator(".job", { hasText: "Soylent" });
+  await soylent.getByText("I applied").click();
+  await phone.getByText("Did you apply to Soylent?").waitFor();
+  await shot(phone, "phone-applied");
+  assert.equal((await at("Soylent")).status, "Saved");
+  await phone.getByText("Yes, I applied").click();
+  await until(
+    async () => (await at("Soylent")).status === "Applied",
+    "the phone's answer",
+  );
+  // Taking a pick back also takes back the role it added, unless it was used.
+  const tyrell = phone.locator(".job", { hasText: "Tyrell" });
+  await tyrell.getByText("Remove", { exact: true }).click();
+  await until(async () => !(await at("Tyrell")), "the role to go");
+  await tyrell.locator("input").waitFor();
 
   // The relay saw none of it.
   assert.ok(frames.length > 10);
-  assert.doesNotMatch(frames.join("\n"), /Soylent|remote Go|iPhone|Main/);
+  assert.doesNotMatch(frames.join("\n"), /Soylent|remote Go|iPhone/);
   const file = fs.readFileSync(path.join(tmp, "phones.rjp"), "latin1");
   assert.doesNotMatch(file, /iPhone|secret/);
 
@@ -386,40 +379,62 @@ try {
   );
   assert.ok((await join(base, unseen)).refused);
 
-  // A second phone, trying to apply twice and to use the first one's offer.
+  // What the AI says about a job does not count, only what Simplify returned.
   set({
-    matches: [job("k1", "SRE", "Umbrella"), job("k2", "QA Engineer", "Wayne")],
-    apply: {
-      k1: { submission: "s3", status: "SUBMITTED" },
-      k2: { submission: "s4", status: "SUBMITTED" },
-    },
+    matches: [
+      job("m1", "Dream Job", "Famous", { url: "https://evil.example/" }),
+      job("m9", "Made up", "Nowhere"),
+      job("m2", "Welder", "Acme"),
+      job("m2", "Welder", "Acme again"),
+    ],
+    real: [job("m1", "Night Shift", "Obscure"), job("m2", "Welder", "Acme")],
   });
   const pair = () =>
     p.evaluate(() => api.phonePair()).then((v) => v.pairing.link);
   const two = await join(base, await pair());
   assert.equal((await two.ask("find", { request: "" })).found, 2);
   await two.ask("state");
-  const key = two.state.jobs.find((x) => x.company === "Umbrella").key;
-  const before = sent().length;
-  assert.ok((await two.ask("submit", { offer: "", resume: "r2" })).error);
-  assert.ok((await two.ask("prepare", { keys: ["nope"] })).error);
-  const { offer } = await two.ask("prepare", { keys: [key], device: "x" });
-  const go = { offer, resume: "r2" };
-  assert.equal((await two.ask("submit", go)).sent, 1);
-  assert.match((await two.ask("submit", go)).error, /already used/);
-  await until(
-    async () => (await at("Umbrella")).status === "Applied",
-    "the application",
+  const [offered] = two.state.jobs;
+  assert.equal(offered.company, "Obscure");
+  assert.equal(offered.url, "https://jobs.example.com/m1");
+  // A search only gets tools for jobs and preferences, whatever it asks for.
+  assert.deepEqual(
+    [...new Set(tools())],
+    [
+      ["search_jobs", "get_my_matches", "get_job", "get_preferences"]
+        .map((name) => "mcp__simplify__" + name)
+        .join(","),
+    ],
   );
-  assert.equal(sent().length, before + 1);
-  // Without credits nothing can be prepared.
-  set({ ready: { missing: [], credits: 0, resumes: [{ id: "r1" }] } });
-  await two.ask("state");
-  const rest = two.state.jobs.find((x) => x.company === "Wayne").key;
-  assert.match(
-    (await two.ask("prepare", { keys: [rest] })).error,
-    /0 Autopilot credits/,
-  );
+  // A phone can only name jobs that are on the list, and only its own picks.
+  assert.ok((await two.ask("pick", { keys: ["nope"] })).error);
+  assert.ok((await two.ask("pick", { keys: "match-m1" })).error);
+  const other1 = (await at("Soylent")).id;
+  assert.ok((await two.ask("unpick", { job: other1 })).error);
+  assert.ok((await two.ask("applied", { job: other1 })).error);
+  // Picking twice adds one role. One that was worked on is not taken back.
+  const keys = [offered.key];
+  const twice = [
+    await two.ask("pick", { keys }),
+    await two.ask("pick", { keys }),
+  ];
+  assert.equal(twice[0].picked, 1);
+  assert.ok(twice[1].error);
+  const { id } = await at("Obscure");
+  await click("nav:Applications");
+  await p.locator("button.record", { hasText: "Obscure" }).locator("b").click();
+  await p.locator('#pane [data-next="next"]').fill("Call them");
+  await p.keyboard.press("Tab");
+  await until(async () => (await at("Obscure")).next, "the next step");
+  await click("nav:Apply");
+  await two.ask("unpick", { job: id });
+  assert.equal((await at("Obscure")).next, "Call them");
+  // Every field of the workspace still fits a backup.
+  await p.evaluate(async () => {
+    const { validateBackup } = await import("./backup.js");
+    const { current } = await api.load();
+    validateBackup({ config: current.config, real: current.real });
+  });
   // A repeated message ends the connection, and so does an unknown request.
   const again = await two.say({ type: "state", id: "again" });
   two.send(again);
@@ -427,138 +442,6 @@ try {
   const three = await join(base, await pair());
   await three.say({ type: "export", id: "x" });
   await until(three.closed, "the unknown request to be refused");
-
-  // What the AI says about a job does not count, only what Simplify returned.
-  set({
-    ready: { missing: [], credits: 9, resumes: [{ id: "r2", name: "Main" }] },
-    matches: [
-      job("m1", "Dream Job", "Famous"),
-      job("m9", "Made up", "Nowhere"),
-      job("m2", "Welder", "Acme"),
-      job("m3", "Baker", "Bread"),
-      job("m4", "Pilot", "Wings"),
-      job("m5", "Painter", "Walls"),
-      job("m5", "Painter", "Walls again"),
-      job("m6", "Tailor", "Threads"),
-      job("m8", "Clerk", "Paper"),
-    ],
-    real: [
-      ["m1", "Night Shift", "Obscure"],
-      ["m2", "Welder", "Acme"],
-      ["m3", "Baker", "Bread"],
-      ["m4", "Pilot", "Wings"],
-      ["m5", "Painter", "Walls"],
-      ["m6", "Tailor", "Threads"],
-      ["m8", "Clerk", "Paper"],
-    ].map(([id, title, company]) => ({
-      ...{ id, title, company, auto_apply_enabled: true },
-      url: "https://jobs.example.com/" + id,
-    })),
-    apply: {
-      m2: { submission: "s5", status: "SUBMITTED", slow: 2500 },
-      m3: { submission: "s6", status: "SUBMITTED" },
-      m4: { submission: "s7", status: "SUBMITTED", hold: true },
-      m5: { submission: "s8", status: "SUBMITTED", other: "m1" },
-      m6: { submission: "s9", status: "SUBMITTED", said: "not submitted" },
-      m8: {
-        ...{ submission: "s0", status: "FAILED" },
-        said: '{"status":"queued","submitted_at":null}',
-      },
-    },
-  });
-  const four = await join(base, await pair());
-  await four.ask("find", { request: "" });
-  await four.ask("state");
-  const offered = four.state.jobs;
-  const named = (name) => offered.find((x) => x.company === name);
-  assert.ok(named("Obscure") && !named("Famous"));
-  assert.equal(named("Nowhere").auto, false);
-  assert.equal(offered.filter((x) => /Walls/.test(x.company)).length, 1);
-
-  // A window left open on the computer cannot send what a phone sent.
-  await p
-    .locator(".job", { hasText: "Bread" })
-    .getByText("Apply", { exact: true })
-    .click();
-  await p.getByText("it can’t be undone").waitFor();
-  const send = async (...names) => {
-    const keys = names.map((name) => named(name).key);
-    const { offer, error } = await four.ask("prepare", { keys });
-    assert.ok(offer, error);
-    return four.ask("submit", { offer, resume: "r2" });
-  };
-  const count = sent().length;
-  assert.equal((await send("Bread")).sent, 1);
-  await until(
-    async () => (await at("Bread"))?.status === "Applied",
-    "the phone's application",
-  );
-  await p.locator("dialog .primary").click();
-  await p.getByText("The list has changed").waitFor();
-  assert.equal(sent().length, count + 1);
-  assert.equal((await jobs()).filter((x) => x.company === "Bread").length, 1);
-
-  // Simplify's result has to agree, and so does the job it was for.
-  await send("Threads");
-  await until(async () => (await at("Threads"))?.run === "s9", "the result");
-  assert.equal((await at("Threads")).status, "Saved");
-  await send("Paper");
-  await until(async () => (await at("Paper"))?.run === "s0", "the real status");
-  await until(async () => !(await busy()), "that one to finish");
-  // Applying in Chrome to one that Autopilot already has needs a second yes.
-  await p.evaluate(
-    (id) => {
-      const b = document.createElement("button");
-      b.dataset.do = "apply:jobs:" + id;
-      document.body.append(b);
-      b.click();
-      b.remove();
-    },
-    (await at("Paper")).id,
-  );
-  await p.getByText("could send it twice").waitFor();
-  await p.keyboard.press("Escape");
-  await send("Walls");
-  await p.getByText("may have applied to a different job").waitFor();
-  assert.equal((await at("Walls")).run, "pending");
-  // A folder that cannot be cleaned up does not hide that it was sent.
-  await until(async () => !(await busy()), "the last one to finish");
-  await send("Wings");
-  await until(
-    async () => (await at("Wings"))?.status === "Applied",
-    "the application with a stuck folder",
-  );
-
-  // Removing a phone stops what it asked for but was not sent yet.
-  set({
-    matches: [job("m2", "Welder", "Acme"), job("m7", "Miner", "Deep")],
-    real: undefined,
-    apply: {
-      m2: { submission: "s5", status: "SUBMITTED", slow: 2500 },
-      m7: { submission: "s10", status: "SUBMITTED" },
-    },
-  });
-  await four.ask("find", { request: "" });
-  await four.ask("state");
-  const last = ["Acme", "Deep"].map(
-    (name) => four.state.jobs.find((x) => x.company === name).key,
-  );
-  const both = await four.ask("prepare", { keys: last });
-  const was = sent().length;
-  await four.ask("submit", { offer: both.offer, resume: "r2" });
-  await until(() => sent().length === was + 1, "the first of two");
-  await click("phone");
-  await shot(p, "manage");
-  await click("phoneRemove:" + four.device);
-  await until(four.closed, "the removed phone to be cut off");
-  await until(
-    async () => (await at("Acme"))?.status === "Applied",
-    "the one that was already on its way",
-  );
-  await until(async () => !(await busy()), "the rest to stop");
-  assert.equal(sent().length, was + 1);
-  assert.equal((await at("Deep")).run, "");
-  await p.keyboard.press("Escape");
 
   // A link from someone else does not replace the connection without a yes.
   const trap = base + "#" + c.encode(c.random()) + "." + c.encode(c.random());
@@ -583,7 +466,7 @@ try {
   await launch(base);
   await phone.getByText("Connected", { exact: true }).waitFor();
   await phone.reload();
-  await phone.getByText("Deep").waitFor();
+  await phone.getByText("Acme").waitFor();
   assert.equal(
     await phone.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,

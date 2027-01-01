@@ -32,6 +32,6 @@ One room holds 24 connections, and the computer and phones it accepted always ha
 3. Opening the link connects nothing by itself. The person confirms on the phone, and then on the computer if both show the same number.
 4. Phone and computer agree on a key with ECDH, mixed with that code. The relay never sees the code, so it cannot take part or read anything.
 5. Every connection gets new AES-GCM keys from that key and a fresh ECDH exchange. Messages are numbered, so a repeated or reordered one ends the connection.
-6. The computer checks each request against a short list: see jobs, search, stop, review, submit and check. An approved list of jobs can be submitted once, and only if nothing else applied to them first.
+6. The computer checks each request against a short list: see jobs, search, stop, save jobs for the computer, take one back, and mark one as applied. None of them submits an application.
 
 The relay can see addresses, times and message sizes. **Whoever controls the relay also controls the phone page**, and a changed page could misuse a phone's access. Protect the Cloudflare account with two-factor sign-in, and deploy only code you have reviewed.

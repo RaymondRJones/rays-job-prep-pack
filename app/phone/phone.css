@@ -190,6 +190,12 @@ button:disabled {
   grid-template-columns: 32px 1fr;
   align-items: start;
 }
+.job.wide {
+  grid-template-columns: 1fr;
+}
+.job.wide a {
+  grid-column: 1;
+}
 .job label {
   display: grid;
   gap: 4px;

@@ -289,8 +289,28 @@ function bar() {
   const count = picked.size;
   $("footer").hidden = !count || $("#app").hidden;
   const button = $("footer button");
-  button.textContent = "Review " + plural(count, "application");
-  button.disabled = working || !line?.ready || !!state?.busy;
+  button.textContent = "Save " + plural(count, "job") + " for my computer";
+  button.disabled = working || !line?.ready;
+}
+function waiting(x, on) {
+  const button = (text, run) => {
+    const b = el("button", { type: "button", textContent: text });
+    b.disabled = !on || working;
+    b.onclick = run;
+    return b;
+  };
+  return el(
+    "div",
+    { className: "job wide" },
+    card(x, x.place, x.opened ? "Opened on your computer" : ""),
+    posting(x),
+    el(
+      "div",
+      { className: "buttons" },
+      button("I applied", () => applied(x)),
+      button("Remove", () => during(() => ask("unpick", { job: x.key }))),
+    ),
+  );
 }
 function draw() {
   if (!state) return;
@@ -302,10 +322,8 @@ function draw() {
     );
   $("#intro").hidden = true;
   $("#app").hidden = false;
-  const auto = state.jobs.filter((x) => x.auto),
-    rest = state.jobs.filter((x) => !x.auto);
   for (const key of picked)
-    if (!auto.some((x) => x.key === key)) picked.delete(key);
+    if (!state.jobs.some((x) => x.key === key)) picked.delete(key);
   for (const button of document.querySelectorAll("#search button"))
     button.disabled = !on || working || !!state.busy;
   $("#busy").hidden = !state.busy;
@@ -313,23 +331,9 @@ function draw() {
   stop.onclick = () => ask("stop");
   $("#busy").replaceChildren(
     el("span", { textContent: state.busy }),
-    on && state.canStop ? stop : "",
+    on ? stop : "",
   );
   const connected = state.link === "connected";
-  const going = state.going.map((x) => {
-    const check = el("button", { type: "button", textContent: "Check" });
-    check.disabled = !on || !!state.busy;
-    check.onclick = async () => {
-      const r = await ask("check", { job: x.id });
-      if (r.error) message(r.error);
-    };
-    return el(
-      "div",
-      { className: "job" },
-      card(x, x.text),
-      x.canCheck ? check : "",
-    );
-  });
   const problem = connected
     ? state.problem
     : state.link === "checking"
@@ -340,28 +344,15 @@ function draw() {
   $("#lists").replaceChildren(
     ...[
       problem && el("p", { className: "warn", textContent: problem }),
-      list("In progress", going),
       list(
-        "Ready to apply",
-        auto.map(pick),
-        "Simplify Autopilot can submit these after you confirm.",
+        "Waiting on your computer",
+        state.picks.map((x) => waiting(x, on)),
+        "Open Apply there to fill in the forms with Simplify. Or open a posting and apply right here.",
       ),
+      list("Jobs for you", state.jobs.map(pick)),
       !state.jobs.length && connected && !state.busy
-        ? el("p", { textContent: "No jobs waiting. Search for some above." })
+        ? el("p", { textContent: "No new jobs. Search for some above." })
         : "",
-      list(
-        "Needs your computer",
-        rest.map((x) =>
-          el("div", { className: "job" }, card(x, x.place, x.why), posting(x)),
-        ),
-        "You approve these forms in Chrome on your computer.",
-      ),
-      list(
-        "Recently applied",
-        state.applied.map((x) =>
-          el("div", { className: "job" }, card(x, x.date)),
-        ),
-      ),
     ].filter(Boolean),
   );
   if (focused?.startsWith("job-")) document.getElementById(focused)?.focus();
@@ -392,113 +383,57 @@ $("#search").onsubmit = (e) => {
 };
 $("#recommended").onclick = () => search("");
 $("footer button").onclick = async () => {
-  const r = await during(() => ask("prepare", { keys: [...picked] }));
-  if (r.offer) confirm(r);
+  const r = await during(() => ask("pick", { keys: [...picked] }));
+  if (!r.picked) return;
+  picked.clear();
+  draw();
+  scrollTo({ top: 0 });
 };
-function confirm(r) {
-  const dialog = $("dialog");
-  dialog.oncancel = null;
-  const one = r.jobs.length === 1;
-  const resume = el("select", { id: "resume" });
-  const main = r.resumes.find((x) => x.main) ?? r.resumes[0];
-  for (const x of r.resumes)
-    resume.append(new Option(x.name, x.id, x === main, x === main));
-  const send = el("button", {
-    className: "primary",
-    textContent: "Submit " + plural(r.jobs.length, "application"),
-  });
-  const cancel = el("button", { type: "button", textContent: "Cancel" });
-  cancel.onclick = () => dialog.close();
-  const form = el(
-    "form",
-    {},
-    el("h2", {
-      id: "title",
-      textContent: "Apply to " + plural(r.jobs.length, "job") + "?",
-    }),
-    el(
-      "ul",
-      {},
-      ...r.jobs.map((x) =>
-        el("li", {}, el("b", { textContent: x.name }), " at " + x.company),
-      ),
-    ),
-    el("p", {
-      className: "warn",
-      textContent: `Simplify Autopilot sends ${one ? "this" : "each"} application without a final review, and it can’t be undone.`,
-    }),
-    el("label", { htmlFor: "resume", textContent: "Resume in Simplify" }),
-    resume,
-    el("p", {
-      textContent:
-        r.credits === null
-          ? "Uses one Autopilot credit for each successful application."
-          : `Uses up to ${r.jobs.length} of your ${plural(r.credits, "credit")}.`,
-    }),
-    r.settings &&
-      el(
-        "details",
-        {},
-        el("summary", { textContent: "Your Autopilot settings" }),
-        el("pre", { textContent: r.settings }),
-      ),
-    el("div", { className: "buttons" }, cancel, send),
-  );
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    // It is on its way from here on, so closing must not look like stopping.
-    send.disabled = cancel.disabled = true;
-    send.textContent = "Sending…";
-    dialog.oncancel = (e) => e.preventDefault();
-    const answer = await ask("submit", {
-      offer: r.offer,
-      resume: resume.value,
-    });
-    dialog.close();
-    if (answer.sent) {
-      picked.clear();
-      message("");
-      draw();
-    } else if (answer.dropped)
-      message(
-        "The connection dropped while sending. These may have been submitted, so check In progress before you try again.",
-      );
-    else message(answer.error);
-  };
-  dialog.replaceChildren(form);
-  dialog.showModal();
-}
-$("#forget").onclick = () => {
+// A question with Cancel and one other choice.
+function confirm(title, text, yes, run) {
   const dialog = $("dialog");
   const cancel = el("button", { type: "button", textContent: "Cancel" });
   cancel.onclick = () => dialog.close();
   const form = el(
     "form",
     {},
-    el("h2", { id: "title", textContent: "Disconnect this phone?" }),
-    el("p", {
-      textContent:
-        "You will need to scan a new code to use it again. To remove it from the list on your computer too, choose Remove there.",
-    }),
+    el("h2", { id: "title", textContent: title }),
+    el("p", { textContent: text }),
     el(
       "div",
       { className: "buttons" },
       cancel,
-      el("button", { className: "primary", textContent: "Disconnect" }),
+      el("button", { className: "primary", textContent: yes }),
     ),
   );
-  form.onsubmit = async (e) => {
+  form.onsubmit = (e) => {
     e.preventDefault();
     dialog.close();
-    await forget();
-    unplug();
-    saved = state = null;
-    picked.clear();
-    welcome();
+    run();
   };
   dialog.replaceChildren(form);
   dialog.showModal();
-};
+}
+const applied = (x) =>
+  confirm(
+    "Did you apply to " + x.company + "?",
+    "RayJobPrep marks " + x.name + " as applied today.",
+    "Yes, I applied",
+    () => during(() => ask("applied", { job: x.key })),
+  );
+$("#forget").onclick = () =>
+  confirm(
+    "Disconnect this phone?",
+    "You will need to scan a new code to use it again. To remove it from the list on your computer too, choose Remove there.",
+    "Disconnect",
+    async () => {
+      await forget();
+      unplug();
+      saved = state = null;
+      picked.clear();
+      welcome();
+    },
+  );
 // Phones pause hidden pages, which quietly breaks the connection.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

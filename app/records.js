@@ -88,6 +88,8 @@ function address(text) {
   return URL.canParse(full) ? new URL(full) : null;
 }
 // The same posting often arrives with different tracking parameters.
+export const onSimplify = (link) =>
+  /(^|\.)simplify\.jobs$/.test(linkKey(link).split(/[/?#:]/)[0]);
 export function linkKey(text) {
   const url = address(text);
   if (!url) return "";

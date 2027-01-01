@@ -31,9 +31,9 @@ export function createPhone(ui) {
     const { pairing, devices, online } = now;
     const waiting = pairing && pairing.until > Date.now();
     if (waiting && pairing.asking)
-      return `<h3>Is this your phone?</h3><p>“${esc(pairing.asking.name)}” wants to connect. It will be able to apply to jobs as you. Connect it only if it shows this number:</p><p class="number">${esc(pairing.asking.number)}</p><div class="quick">${btn("phoneApprove", "The number matches", "check", "primary")}${btn("phoneCancel", "Not my phone")}</div>`;
+      return `<h3>Is this your phone?</h3><p>“${esc(pairing.asking.name)}” wants to connect. It will see your job matches and can change your saved jobs. Connect it only if it shows this number:</p><p class="number">${esc(pairing.asking.number)}</p><div class="quick">${btn("phoneApprove", "The number matches", "check", "primary")}${btn("phoneCancel", "Not my phone")}</div>`;
     return (
-      `<p>Find jobs and approve Autopilot applications from your phone while this computer does the work. Nothing is submitted until you confirm it on the phone.</p>` +
+      `<p>Find jobs on your phone and pick the ones you like. They wait here, ready to open in Chrome. Your phone never submits an application through this computer.</p>` +
       (waiting
         ? `<div class="pair">${qr(pairing.link)}<div><h3>Scan this with your phone’s camera</h3><p>It opens a page in your browser. You then confirm here that it is your phone. The code works once, for 10 minutes, while this window is open.</p><p role="status">${online ? "Waiting for your phone…" : "Connecting…"}</p>${btn("phoneCopy", "Copy link instead", "copy")}${btn("phoneCancel", "Cancel", "", "link")}</div></div>`
         : `<div class="quick">${btn("phoneAdd", devices.length ? "Add another phone" : "Add a phone", "smartphone", "primary")}</div>`) +
@@ -58,8 +58,8 @@ export function createPhone(ui) {
     const size = () => new TextEncoder().encode(JSON.stringify(state)).length;
     while (state.jobs?.length && size() > 120000)
       state.jobs.length = Math.floor(state.jobs.length / 2);
-    while (state.going?.length && size() > 120000)
-      state.going.length = Math.floor(state.going.length / 2);
+    while (state.picks?.length && size() > 120000)
+      state.picks.length = Math.floor(state.picks.length / 2);
     return { type: "state", state };
   }
   // Called after every change on the Apply page, so wait for it to settle.
@@ -82,19 +82,13 @@ export function createPhone(ui) {
     state: () => ({}),
     find: (m) => hub.find(text(m.request, 300)),
     stop: () => (hub.stop(), {}),
-    prepare: (m) =>
-      hub.prepare(
-        [...new Set(Array.isArray(m.keys) ? m.keys.slice(0, 20) : [])],
-        m.device,
-      ),
-    submit: (m) =>
-      hub.submit(
-        text(m.offer, 40),
-        text(m.resume, 200),
-        m.device,
+    pick: (m) =>
+      hub.pick(
+        [...new Set(Array.isArray(m.keys) ? m.keys.slice(0, 60) : [])],
         name(m.device),
       ),
-    check: (m) => hub.check(text(m.job, 40)),
+    unpick: (m) => hub.unpick(text(m.job, 40)),
+    applied: (m) => hub.applied(text(m.job, 40), name(m.device)),
   };
   async function answer(m) {
     let reply;
@@ -116,8 +110,8 @@ export function createPhone(ui) {
         ? row(
             "Phone access",
             now.devices.length
-              ? `${now.devices.length === 1 ? "One phone" : now.devices.length + " phones"} can find jobs and apply through this computer.`
-              : "Find jobs and approve applications from your phone. Off until you add one.",
+              ? `${now.devices.length === 1 ? "One phone" : now.devices.length + " phones"} can find and pick jobs through this computer.`
+              : "Find and pick jobs from your phone. Off until you add one.",
             btn(
               "phone",
               now.devices.length ? "Manage" : "Set up",
@@ -139,11 +133,7 @@ export function createPhone(ui) {
         if (!(await api.phoneApprove(number)))
           ui.problem("That phone is no longer waiting. Scan the code again.");
       },
-      phoneRemove(id) {
-        // Also stops what it already asked for but was not sent yet.
-        hub.halt(id);
-        api.phoneRemove(id);
-      },
+      phoneRemove: (id) => api.phoneRemove(id),
       async phoneCopy() {
         await navigator.clipboard.writeText(now.pairing.link);
         ui.notify("Link copied. Open it on your phone only.");

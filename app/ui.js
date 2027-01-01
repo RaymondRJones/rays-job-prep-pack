@@ -141,7 +141,6 @@ const applying = createApply({
   render,
   getData: () => data,
   getConfig: () => state.config,
-  sending: (id) => hub.sending(id),
   update,
 });
 const hub = createHub({
@@ -167,6 +166,7 @@ const hub = createHub({
   prefs,
   close: () => dialog.close(),
   dismiss: (x) => dismissRole(x),
+  everyday: (id) => everyday(id),
   link: (v) => link("jobs", v),
   page: () => page,
   data: () => data,
@@ -242,7 +242,7 @@ const { change, dismissRole } = createChanges({
   typed,
 });
 const { edit, keep } = createEditor({ rates, sessionRow, show, start, write });
-createSubmitted({ applying, change, edit, keep, rates });
+const { everyday } = createSubmitted({ applying, change, edit, keep, rates });
 createOutreach({ change, edit, show, write });
 const updates = createUpdates({
   esc,
