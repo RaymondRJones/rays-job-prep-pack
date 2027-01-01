@@ -193,6 +193,7 @@ export function createAssist(ui) {
     /^(privacy|interviewAi)$/.test(x.about) && x.options.length < 2;
   const draft = (x) => /^draft/i.test(x.source);
   function review() {
+    ui.retract(review);
     const { fields, missing, agreed, note } = run.result,
       { limits = [] } = run,
       job = record(),
