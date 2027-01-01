@@ -265,7 +265,10 @@ else
     }
     ipcMain.handle("model", (_, config, id, messages, web) =>
       task(id, (cwd, signal) =>
-        ask(config, messages, cwd, signal, web === true),
+        ask(config, messages, cwd, signal, web === true, (progress) => {
+          if (!win.isDestroyed())
+            win.webContents.send("progress", id, progress);
+        }),
       ),
     );
     ipcMain.handle("simplifyStatus", () =>

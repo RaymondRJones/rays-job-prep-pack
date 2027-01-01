@@ -37,6 +37,7 @@ import {
   update,
 } from "./records.js";
 import { createViews } from "./product.js";
+import { createProgress } from "./progress.js";
 import { createResearch, facts } from "./research.js";
 import { linkedinUrl, readable, readFile } from "./resume.js";
 const $ = (s) => document.querySelector(s);
@@ -490,6 +491,14 @@ const research = createResearch({
   icon,
   btn,
   markdown: (text, links) => markdown(text, links),
+});
+const progress = createProgress({
+  esc,
+  main,
+  say,
+  markdown: (text) => markdown(text),
+  running: (id) => running.has(id),
+  current: () => session?.id,
 });
 // The newest research with an answer about a company.
 const researched = (name) =>
@@ -1655,8 +1664,12 @@ const shared = (s) => JSON.parse(s.messages[1].content);
 // The start of the newest answer says more than the tool and agent names.
 function gist(s) {
   const { role, target } = shared(s);
-  if (running.has(s.id)) return "Waiting for " + s.config.provider;
-  if (queue.includes(s)) return "Starts when the ones before it finish";
+  if (running.has(s.id))
+    return progress.line(s.id) || "Waiting for " + s.config.provider;
+  // The one that is running comes before the whole queue.
+  const ahead = queue.indexOf(s) + 1;
+  if (ahead)
+    return `Starts after ${ahead === 1 ? "1 session finishes" : ahead + " sessions finish"}`;
   if (s.error && s.error !== "Stopped") return s.error;
   const answer = s.messages.findLast((m) => m.role === "assistant")?.content;
   return (
@@ -1816,11 +1829,13 @@ function conversation() {
           : `${answer(s, m, i + 2)}<div class="after">${btn(i + 2 === end ? "copy" : "copy:" + (i + 2), "Copy", "copy", "link")}${s.index === 3 ? btn("log:" + (i + 2), "Save to outreach", "send", "link") : ""}</div>`,
       )
       .join("") +
-    (busy
-      ? `<div class="pending" role="status"><span class="spin"></span><div><b>${queued ? "Queued" : esc(s.config.provider) + " is working"}</b><p>${queued ? "This starts when the sessions before it finish. Keep RayJobPrep open." : "This can take a few minutes, and stops by itself after 10. You can use the rest of the app meanwhile."}</p></div>${queued ? "" : `<time data-since="${running.get(s.id)}" aria-hidden="true"></time>`}</div>`
-      : s.error
-        ? failure(s)
-        : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
+    (queued
+      ? '<div class="pending" role="status"><span class="spin"></span><div><b>Queued</b><p>This starts when the sessions before it finish. Keep RayJobPrep open.</p></div></div>'
+      : busy
+        ? progress.view(s, running.get(s.id))
+        : s.error
+          ? failure(s)
+          : `<form id="reply" class="stack">${area("Your reply", "answer", drafts()["reply:" + s.id], "Ask a follow-up or answer the question…")}<footer><div class="quick">${followUps[s.index].map((text) => btn("suggest:" + text, text)).join("")}</div><button class="primary" title="${shortcut("Enter")}">Send reply</button></footer></form>`)
   );
 }
 // Suggestions come first. The full text stays one click away.
@@ -2151,6 +2166,7 @@ async function generate(s, quiet) {
     .model(s.config, s.id, s.messages, webTools.includes(s.index))
     .catch((e) => ({ error: e.message }));
   running.delete(s.id);
+  const stay = progress.finish(s.id);
   s.error = answer.error || "";
   if (!s.error) s.messages.push({ role: "assistant", content: answer });
   save();
@@ -2161,7 +2177,7 @@ async function generate(s, quiet) {
     );
   if (session === s) {
     render();
-    showAnswer();
+    if (!stay()) showAnswer();
     return say(news);
   }
   unseen.add(s.id);

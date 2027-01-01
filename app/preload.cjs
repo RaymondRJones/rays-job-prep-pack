@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("api", {
   flush: (data) => ipcRenderer.sendSync("flush", data),
+  onProgress: (show) =>
+    ipcRenderer.on("progress", (_, id, progress) => show(id, progress)),
   ...Object.fromEntries(
     [
       "load",
