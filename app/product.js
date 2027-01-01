@@ -1,0 +1,324 @@
+// Views for the board, the details pane, the overview and AI suggestions.
+// ui.js passes in its own helpers, so markup stays consistent across the app.
+import { agents, day } from "./data.js";
+import {
+  active,
+  applied,
+  blockers,
+  closed,
+  company,
+  daysSince,
+  diff,
+  findPassage,
+  lastContact,
+  linked,
+  openSuggestions,
+  priorities,
+  quiet,
+  reached,
+  roleMatch,
+  steps,
+  suggestions,
+  summary,
+  unsent,
+} from "./records.js";
+
+const dropped = ["Rejected", "Withdrawn", "Dismissed"];
+const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+
+export function createViews(ui) {
+  const { esc, icon, btn, action, options, ago, dueLabel } = ui;
+  const badge = (status) =>
+    `<em class="s-${esc(status).toLowerCase()}">${esc(status)}</em>`;
+  const place = (x) => [x.location, x.pay].filter(Boolean).join(" · ");
+  const sameCompany = (k, x) =>
+    company(x.company)
+      ? ui
+          .data()
+          [k].filter(
+            (other) =>
+              other.id !== x.id &&
+              company(other.company) === company(x.company),
+          )
+      : [];
+
+  // Board
+  const columns = (k) =>
+    k === "jobs"
+      ? [...steps.map((s) => [s, [s]]), ["Ended", dropped]]
+      : ["Draft", "Sent", "Replied", "Meeting", "Closed"].map((s) => [s, [s]]);
+  function tile(k, x, shown) {
+    const at = k + ":" + x.id,
+      who = x.name + " at " + x.company;
+    return `<div class="tile" draggable="true" data-drag="${at}"><button type="button" class="item" data-do="show:${at}" ${shown === x.id ? 'aria-current="true"' : ""}><span><b>${esc(x.name)}</b><p>${esc(x.company)}</p>${place(x) ? `<small>${esc(place(x))}</small>` : ""}</span></button><div class="row"><select class="status s-${esc(x.status).toLowerCase()}" data-status="${at}" aria-label="Status of ${esc(who)}">${options(ui.statuses(k), x.status)}</select>${x.due && !closed.includes(x.status) ? dueLabel(x.due) : ""}</div></div>`;
+  }
+  function board(k, list, shown) {
+    return columns(k)
+      .map(([title, names]) => {
+        const some = list.filter((x) => names.includes(x.status));
+        // "Ended" covers several outcomes, so it cannot be a drop target.
+        return `<section class="column" ${names.length === 1 ? `data-drop="${title}"` : ""} aria-label="${title}, ${some.length}"><h2>${title}<span>${some.length}</span></h2>${some
+          .slice(0, 50)
+          .map((x) => tile(k, x, shown))
+          .join(
+            "",
+          )}${some.length > 50 ? `<p>${some.length - 50} more. Use search or the table to see them.</p>` : ""}</section>`;
+      })
+      .join("");
+  }
+
+  // Details
+  const block = (title, html, extra = "") =>
+    html
+      ? `<section><div class="row"><h3>${title}</h3>${extra}</div>${html}</section>`
+      : "";
+  const recordRow = (k, x) =>
+    `<button type="button" class="item" data-do="show:${k}:${x.id}">${icon(k === "jobs" ? "briefcase-business" : "send")}<span><b>${esc(x.name)}</b><p>${esc(k === "jobs" ? x.company : "Last contact " + (lastContact(x) ? ago(lastContact(x)) : "never"))}</p></span>${badge(x.status)}</button>`;
+  function timeline(x) {
+    const log = (x.log ?? [])
+      .map((entry, i) => ({ ...entry, i }))
+      .sort((a, b) => b.at.localeCompare(a.at) || b.i - a.i);
+    const known = x.log?.some((e) => e.status);
+    return `<ol class="timeline">${log
+      .map(
+        (e) =>
+          `<li><small>${ago(e.at)}</small>${e.status ? `<b>${esc(e.status)}</b>` : ""}${e.done ? `<b>Done: ${esc(e.done)}</b>` : ""}${e.note ? `<p>${esc(e.note)}</p>` : ""}</li>`,
+      )
+      .join(
+        "",
+      )}${known ? "" : `<li><small>${ago(x.date)}</small><p>Date on the record. Status changes are listed from now on.</p></li>`}</ol>`;
+  }
+  function match(x) {
+    const s = ui.data().history.find((s) => linked(s, x) && roleMatch(s));
+    if (!s) return "";
+    const { shown, partial, missing, unclear } = roleMatch(s);
+    const gaps = [...missing, ...partial].slice(0, 3);
+    return `<p>${[
+      [shown, "shown"],
+      [partial, "partly shown"],
+      [missing, "not shown"],
+      [unclear, "unclear"],
+    ]
+      .filter(([list]) => list.length)
+      .map(([list, label]) => list.length + " " + label)
+      .join(
+        ", ",
+      )} in your resume.</p>${gaps.length ? `<p>Gaps: ${esc(gaps.join("; "))}</p>` : ""}<p class="hint">${icon("sparkles", 13)}AI assessment from ${ago(s.date)}. Check it yourself. ${btn("session:" + s.id, "Open", "", "link")}</p>`;
+  }
+  function relation(x) {
+    const last = lastContact(x),
+      waiting =
+        x.status === "Sent" && last
+          ? "No reply for " + plural(daysSince(last), "day")
+          : { Draft: "Not contacted yet", Replied: "They replied" }[x.status] ||
+            x.status;
+    return [
+      ["Relationship", waiting],
+      ["Last contact", last ? ago(last) : "Never"],
+      ["Next follow-up", x.due ? ago(x.due) : "Not set"],
+    ];
+  }
+  function details(k, x, typed = "") {
+    const jobs = k === "jobs",
+      at = k + ":" + x.id,
+      data = ui.data(),
+      url = ui.link(k, x.channel),
+      copy = jobs && ui.duplicate(x),
+      job = !jobs && data.jobs.find((j) => j.id === x.job);
+    const facts = (
+      jobs
+        ? [
+            [x.status === "Saved" ? "Saved" : "Applied", ago(x.date)],
+            ["Location", x.location],
+            ["Pay", x.pay],
+          ]
+        : [...relation(x), ["Contact", url ? "" : x.channel]]
+    ).filter(([, v]) => v);
+    const people = data.people.filter((p) => p.job === x.id);
+    const others = [
+      ...sameCompany("jobs", x)
+        .filter((j) => j.id !== x.job)
+        .map((j) => ["jobs", j]),
+      ...sameCompany("people", x)
+        .filter((p) => p.job !== x.id)
+        .map((p) => ["people", p]),
+    ];
+    const sessions = data.history.filter((s) => ui.isAbout(s, k, x));
+    const saved = jobs && x.status === "Saved";
+    return `<div class="pane-head"><div><h2 tabindex="-1">${esc(x.name)}</h2><p>${esc(x.company)}</p></div>${action("edit:" + at, "Edit (E)", "pencil")}${action("close-pane", "Close details (Escape)", "x")}</div>
+    <div class="quick"><select class="status s-${esc(x.status).toLowerCase()}" data-status="${at}" aria-label="Status">${options(ui.statuses(k), x.status)}</select>${url ? btn("open:" + at, jobs ? "Open posting" : "Open link", "external-link") : ""}${saved && url ? btn("apply:" + at, "Apply with Simplify", "sparkles") : ""}${saved ? btn("dismiss-role:" + x.id, "Dismiss", "x") : ""}</div>
+    ${saved && x.opened ? `<div class="notice">Did you submit this application?${btn("submitted:" + x.id, "Answer")}</div>` : ""}
+    ${copy ? `<div class="notice warn">Possible duplicate, ${esc(copy.status.toLowerCase())} ${ago(copy.date)}.${btn("show:jobs:" + copy.id, "View other")}</div>` : ""}
+    <dl class="facts">${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${closed.includes(x.status) ? "" : `<div class="step"><label>Next step<input data-next="next" data-at="${at}" value="${esc(x.next)}" placeholder="Nothing planned"></label><label>Date<input type="date" data-next="due" data-at="${at}" value="${esc(x.due)}"></label></div>`}
+    ${
+      jobs
+        ? block(
+            "Resume match",
+            match(x) ||
+              `<p>See what this role asks for, and where your resume shows it.</p>`,
+            btn(
+              "compare:" + x.id,
+              match(x) ? "Run again" : "Compare",
+              "",
+              "link",
+            ),
+          )
+        : block(
+            "Message draft",
+            `<textarea data-message="${x.id}" aria-label="Message draft" placeholder="Write here or draft with AI. Nothing is sent from RayJobPrep.">${esc(x.draft)}</textarea><div class="quick">${btn("copy-message:" + x.id, "Copy", "copy")}${btn("mark-sent:" + x.id, "Mark as sent", "check")}</div>`,
+            btn("write:" + x.id, "Draft with AI", "", "link"),
+          )
+    }
+    ${block(jobs ? "Job description and notes" : "Notes", x.notes ? `<div class="notes">${esc(x.notes)}</div>` : "")}
+    ${jobs ? block("Contacts", people.map((p) => recordRow("people", p)).join("") || "<p>Nobody linked to this role yet.</p>", btn("contact:" + x.id, "Add contact", "", "link")) : block("Application", job ? recordRow("jobs", job) : "")}
+    ${block(
+      "Also at " + esc(x.company),
+      others
+        .slice(0, 5)
+        .map(([type, o]) => recordRow(type, o))
+        .join("") +
+        (others.length > 5 ? `<p>${others.length - 5} more</p>` : ""),
+    )}
+    ${block("AI sessions", sessions.slice(0, 5).map(ui.sessionRow).join(""), jobs ? btn("prepare:" + at, "Prepare", "", "link") : "")}
+    ${block(jobs ? "Timeline" : "Contact history", `<form id="log" data-at="${at}"><input name="note" aria-label="${jobs ? "Add a note" : "Log a conversation"}" placeholder="${jobs ? "Add a note, dated today" : "Log a conversation, dated today"}" value="${esc(typed)}"><button>Add</button></form>${timeline(x)}`)}`;
+  }
+
+  // Suggestions
+  function review(s, i, show) {
+    const all = suggestions(s).filter((x) => x.message === i);
+    if (!all.length) return "";
+    const count = (state) => all.filter((x) => x.state === state).length;
+    const source = s.index ? "LinkedIn profile" : "resume";
+    const text = ui.data()[s.index ? "profile" : "resume"];
+    const list = all
+      .filter((x) => x.state === show)
+      .sort(
+        (a, b) =>
+          priorities.indexOf(a.priority) - priorities.indexOf(b.priority),
+      );
+    return `<section class="review" aria-label="Suggestions"><div class="tabs" role="group" aria-label="Show suggestions">${[
+      ["open", "To review"],
+      ["accepted", "Accepted"],
+      ["dismissed", "Dismissed"],
+    ]
+      .map(
+        ([state, label]) =>
+          `<button type="button" data-do="review:${state}" aria-pressed="${state === show}">${label}<span>${count(state)}</span></button>`,
+      )
+      .join("")}</div>${
+      list
+        .map((x) => {
+          const found = findPassage(text, x.before, s.index === 0);
+          return `<div class="suggestion" data-key="${x.key}"><div class="row"><em class="${{ High: "late", Medium: "soon" }[x.priority] ?? ""}">${x.priority} priority</em>${x.score === "" ? "" : `<small>Scored ${x.score}/10 by AI</small>`}</div>${x.why && !/^nothing$/i.test(x.why) ? `<p><b>${s.index ? "Why" : "Missing"}:</b> ${esc(x.why)}</p>` : ""}<p class="diff">${diff(
+            x.before,
+            x.after,
+          )
+            .map(([kind, part]) =>
+              kind ? `<${kind}>${esc(part)}</${kind}>` : esc(part),
+            )
+            .join(
+              " ",
+            )}</p>${show === "open" ? (found ? "" : `<p class="hint">This exact text is missing from your saved ${source} or appears more than once, so it can only be copied.</p>`) + `<div class="quick">${found ? btn("accept:" + x.key, /\[[^\]]*\]/.test(x.after) ? "Fill in and accept" : "Accept", "check") : btn("copy-suggestion:" + x.key, "Copy", "copy")}${found && !/\[[^\]]*\]/.test(x.after) ? btn("adjust:" + x.key, "Edit first", "pencil") : ""}${btn("reject:" + x.key, "Dismiss", "x")}</div>` : show === "dismissed" ? `<div class="quick">${btn("reopen:" + x.key, "Review again", "rotate-ccw")}</div>` : ""}</div>`;
+        })
+        .join("") ||
+      `<p>${show === "open" ? "Everything here has been reviewed." : "None yet."}</p>`
+    }</section>`;
+  }
+
+  // AI activity
+  const busy = (s) => ui.running(s) || ui.queued(s);
+  const activity = {
+    "In progress": (s) => ui.running(s),
+    Queued: (s) => ui.queued(s),
+    "Needs attention": (s) => !busy(s) && s.error && s.error !== "Stopped",
+    "To review": (s) => !busy(s) && openSuggestions(s).length > 0,
+    Stopped: (s) => !busy(s) && s.error === "Stopped",
+    Completed: (s) => !busy(s) && !s.error,
+  };
+  const drafts = () => ui.data().people.filter(unsent);
+  const draftRow = (x) =>
+    `<button type="button" class="item" data-do="show:people:${x.id}">${icon("mail")}<span><b>Send your message to ${esc(x.name)}</b><p>${esc(x.company)} · Draft, not sent</p></span>${icon("chevron-right")}</button>`;
+
+  // Overview
+  function overview(due, agenda, limit) {
+    const data = ui.data(),
+      jobs = data.jobs.filter(applied),
+      sent = data.people.filter((x) => x.status !== "Draft"),
+      replied = sent.filter((x) => ["Replied", "Meeting"].includes(x.status)),
+      saved = data.jobs.filter((x) => x.status === "Saved"),
+      week = jobs.filter((x) => daysSince(x.date) < 7 && x.date <= day()),
+      at = (stage) => jobs.filter((x) => reached(x, stage));
+    // A percentage of a handful of applications says nothing.
+    const share = (n) =>
+      !jobs.length
+        ? "None yet"
+        : jobs.length < 10
+          ? `of ${plural(jobs.length, "application")}`
+          : Math.round((100 * n) / jobs.length) + "% of applications";
+    const stats = [
+      ["application", jobs.length, week.length + " in the last 7 days"],
+      ["screening", at("Screening").length, share(at("Screening").length)],
+      ["interview", at("Interview").length, share(at("Interview").length)],
+      ["offer", at("Offer").length, share(at("Offer").length)],
+      ["contact", sent.length, `${replied.length} replied or met`],
+      ["saved", saved.length, "Not applied yet"],
+    ];
+    const asks = data.jobs.filter((x) => x.opened && x.status === "Saved");
+    const waiting = [
+      ...asks.map(
+        (x) =>
+          `<button type="button" class="item" data-do="submitted:${x.id}">${icon("circle-question-mark")}<span><b>Did you submit this application?</b><p>${esc(x.company + " · " + x.name)}</p></span>${icon("chevron-right")}</button>`,
+      ),
+      ...drafts().map(draftRow),
+    ].slice(0, 4);
+    const open = data.history.reduce(
+      (n, s) => n + openSuggestions(s).length,
+      0,
+    );
+    const stuck = blockers(data, ui.connected()).slice(0, 4);
+    const started = data.history.filter((s) => daysSince(s.date) < 7).length;
+    return {
+      today:
+        (waiting.length ? "<h3>Waiting for you</h3>" + waiting.join("") : "") +
+        agenda(due.slice(0, limit)) +
+        (saved.length
+          ? `<button type="button" class="link idle" data-do="stat:5">${plural(saved.length, "saved role")} to decide on${icon("chevron-right")}</button>`
+          : ""),
+      empty: !waiting.length && !due.length,
+      hidden: due.length - limit,
+      ai: data.history.length
+        ? `<p>${plural(started, "session")} in the last 7 days${open ? `, ${plural(open, "suggestion")} to review` : ""}.</p>` +
+          data.history.slice(0, 3).map(ui.sessionRow).join("")
+        : "<p>Nothing yet. Sessions you start with the AI tools show up here.</p>",
+      stuck: stuck.length
+        ? stuck
+            .map(
+              (x) =>
+                `<div class="blocker"><p>${esc(x.text)}</p>${btn(x.action, x.label)}</div>`,
+            )
+            .join("")
+        : "<p>Nothing stands out in your records.</p>",
+      stats: stats
+        .map(
+          ([label, n, text], i) =>
+            `<button type="button" data-do="stat:${i}" class="stat"><strong>${n}</strong>${n === 1 || label === "saved" ? label : label + "s"}<p>${text}</p></button>`,
+        )
+        .join(""),
+    };
+  }
+  return {
+    activity,
+    agents,
+    board,
+    details,
+    draftRow,
+    drafts,
+    overview,
+    place,
+    quiet,
+    review,
+    summary,
+    active,
+  };
+}

@@ -8,6 +8,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ray-prep-"));
 // Fake CLIs that record what the app sends and answer in each tool's real format.
 const log = path.join(tmp, "requests.jsonl");
 const bin = path.join(tmp, "bin");
+// When this file exists, the fake Claude answers with its contents.
+const answer = path.join(tmp, "answer.md");
 const cache = path.join(tmp, ".gemini", "tmp");
 fs.mkdirSync(path.join(cache, "existing-project"), { recursive: true });
 fs.mkdirSync(bin);
@@ -24,7 +26,7 @@ if(process.env.RAY_TEST_PRIVATE||Boolean(process.env.GEMINI_API_KEY)!==(name==="
 if(name==="gemini"&&!fs.readFileSync("no-tools.toml","utf8").includes("deny"))throw Error("policy missing");
 if(input.includes("OUTPUT_LIMIT_TEST")){say("x".repeat(4200000));process.exitCode=0;return;}
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({name,args,input})+"\\n");
-if(name==="claude")say({is_error:false,result:"**Practice question**: Tell me about a project."});
+if(name==="claude")say({is_error:false,result:input.includes("SLOW_TEST")?(Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000),"late"):fs.existsSync(${JSON.stringify(answer)})?fs.readFileSync(${JSON.stringify(answer)},"utf8"):"**Practice question**: Tell me about a project."});
 if(name==="codex"){say({type:"item.completed",item:{type:"agent_message",text:"Checking"}});say({type:"item.completed",item:{type:"agent_message",text:"Profile feedback for dana\uff20example.com"}});say({type:"turn.completed"})}
 if(name==="gemini"){
 const path=require("path");
@@ -74,8 +76,9 @@ const launch = async () => {
   });
   p.on("console", (m) => {
     if (m.type() === "error") console.log(m.text());
+    if (m.text().startsWith("Missing icon")) errors.push(m.text());
   });
-  await p.waitForSelector(".stats");
+  await p.waitForSelector("nav .active");
   assert.equal(await p.title(), "RayJobPrep");
 };
 const click = (s) =>
@@ -85,6 +88,11 @@ const click = (s) =>
     .click();
 const fill = (name, val) => p.locator('[name="' + name + '"]').fill(val);
 const submit = () => p.locator("dialog button.primary").click();
+const editRow = async () => {
+  await p.locator("button.record b").first().click();
+  await p.locator('#pane [data-do^="edit:"]').click();
+};
+const stored = () => p.evaluate(() => api.load()).then((v) => v.current);
 const pick = async (provider, model) => {
   await p.locator(`[name=provider][value="${provider}"]`).check();
   await p.locator("[name=model]").selectOption(model);
@@ -183,6 +191,11 @@ try {
   ]) {
     if (k === "people") await click("nav:Outreach");
     await click("edit:" + k);
+    // A new role has not been applied to until someone says so.
+    if (k === "jobs") {
+      assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
+      await p.locator("[name=status]").selectOption("Applied");
+    }
     await fill("name", name);
     await fill("company", "Acme");
     await fill("due", "2027-01-01");
@@ -192,10 +205,12 @@ try {
   assert.equal(await p.locator(".remind").count(), 2);
   await click("config");
   await pick("Claude Code", "sonnet");
+  await click("nav:AI tools");
   await click("agent:2");
   await fill("input", "Behavioral practice");
   await p.locator("#run select").selectOption({ index: 1 });
   await click("nav:Overview");
+  await click("nav:AI tools");
   await click("agent:2");
   assert.equal(
     await p.locator("#run textarea").inputValue(),
@@ -230,6 +245,7 @@ try {
   assert.equal(await p.locator("[name=model] option").count(), 2);
   await pick("Codex", "gpt-test");
   await click("nav:Overview");
+  await click("nav:AI tools");
   await click("agent:1");
   await fill("input", "Technical recruiter @~/.ssh/id_rsa");
   await p.locator("#run .primary").click();
@@ -240,6 +256,7 @@ try {
   await click("config");
   await pick("Gemini", "gemini-test");
   await click("nav:Overview");
+  await click("nav:AI tools");
   await click("agent:3");
   await fill("input", "Priya at Acme");
   await p.locator("#run .primary").click();
@@ -363,7 +380,7 @@ try {
   await click("nav:History");
   assert.equal(await p.locator(".remind").count(), 3);
   await click("nav:Applications");
-  await p.locator("button.record").click();
+  await editRow();
   // Route Chrome discovery to the test folder and intercept the launch.
   await app.evaluate((_, root) => {
     for (const key of ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"])
@@ -402,7 +419,7 @@ try {
   fs.mkdirSync(path.dirname(chrome), { recursive: true });
   fs.writeFileSync(chrome, "");
   await click("simplify:jobs");
-  await p.getByText("After you submit").waitFor();
+  await p.getByText("Did you submit to Acme?").waitFor();
   assert.deepEqual(
     await app.evaluate(() => globalThis.chromeLaunch),
     windows
@@ -417,8 +434,13 @@ try {
           options: { stdio: "ignore" },
         },
   );
-  assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
-  assert.equal(await p.locator("[name=channel]").inputValue(), link);
+  // Opening Chrome saves the link but never claims the role was applied to.
+  await p.locator("dialog footer").getByText("Not yet").click();
+  await p.locator("#pane").getByText("Did you submit").waitFor();
+  const opened = (await stored()).real.jobs[0];
+  assert.equal(opened.status, "Saved");
+  assert.equal(opened.channel, link);
+  await p.locator('#pane [data-do^="edit:"]').click();
   await p.locator("[name=status]").selectOption("Interview");
   await submit();
   await click("nav:Overview");
@@ -430,7 +452,7 @@ try {
   assert.equal(await p.locator(".remind").count(), 2);
   // Rejection keeps the interview count, drops the reminder.
   await click("stat:2");
-  await p.locator("button.record").click();
+  await editRow();
   await p.locator("[name=status]").selectOption("Rejected");
   await fill("channel", "file:///C:/Windows/System32/calc.exe");
   await click("open:jobs");
@@ -458,15 +480,15 @@ try {
   await p.locator('[data-do^="discard:"]').click();
   assert.equal(await p.locator("[name=notes]").inputValue(), "");
   await click("close");
-  await p.locator("button.record").click();
+  await editRow();
   await fill("channel", "example.com/jobs/1");
   await submit();
-  await p.locator(".open").click();
+  await p.locator("#rows .open").click();
   assert.deepEqual(await app.evaluate(() => opened), [
     "https://example.com/jobs/1",
   ]);
-  await p.locator("button.record").click();
-  assert.equal(await p.locator("dialog .notice").count(), 0);
+  await editRow();
+  assert.ok(!(await p.locator("#edited").isVisible()));
   await click("close");
   // A session ID must never become a path outside its own folder.
   assert.deepEqual(
@@ -479,6 +501,630 @@ try {
   await p.getByText("Your data file was damaged").waitFor();
   assert.equal(await p.locator(".stat strong").first().innerText(), "1");
   assert.ok(fs.readdirSync(tmp).some((f) => /^workspace-damaged/.test(f)));
+  // The sample workspace covers the list, review and AI handoff workflows.
+  await click("backup");
+  await click("demo");
+  const count = async (name) =>
+    Number(
+      await p.locator(`.tabs [data-do="filter:${name}"] span`).innerText(),
+    );
+  await click("nav:Applications");
+  const interviews = await count("Interview");
+  const status = p.locator("select.status").first();
+  const original = await status.inputValue();
+  await status.selectOption("Interview");
+  assert.equal(await count("Interview"), interviews + 1);
+  await click("undo");
+  assert.equal(await count("Interview"), interviews);
+  assert.equal(await status.inputValue(), original);
+  // Sending a saved role dates it today. Undo brings the old date back.
+  await p.locator("button.record b").nth(5).click();
+  await p.locator('#pane [data-do^="edit:"]').click();
+  await p.locator("[name=status]").selectOption("Saved");
+  await fill("date", "2020-02-02");
+  await submit();
+  await click("filter:Saved");
+  const old = p.locator("#rows .line").filter({ hasText: "2020" });
+  await click("close-pane");
+  await old.locator("select.status").selectOption("Applied");
+  await p.locator("output").getByText("dated today").waitFor();
+  assert.equal(await old.count(), 0);
+  await click("undo");
+  assert.equal(await old.count(), 1);
+  await click("filter:");
+  // Shift selects a range, and bulk edits undo together.
+  await p.locator("[data-pick]").nth(1).click();
+  await p
+    .locator("[data-pick]")
+    .nth(4)
+    .click({ modifiers: ["Shift"] });
+  await p.locator(".bulk", { hasText: "4 selected" }).waitFor();
+  await p.locator('[data-bulk="due"]').selectOption("In a week");
+  await p.getByText("Next step for 4 records").waitFor();
+  await click("undo");
+  await p.locator("[data-pick]").nth(1).click();
+  await p.locator("[data-pick]").nth(2).click();
+  await click("removeAll");
+  await submit();
+  assert.equal(await p.locator("button.record").count(), 24);
+  await click("undo");
+  assert.equal(await p.locator("button.record").count(), 26);
+  await click("sort:company");
+  assert.match(await p.locator("button.record").first().innerText(), /Airbnb/);
+  // Arrow keys move between rows, and the palette opens a record.
+  // A selected record that leaves the list is no longer part of a bulk action.
+  await click("filter:Applied");
+  await p.locator("[data-pick]").nth(1).click();
+  await p.locator("[data-pick]").nth(2).click();
+  await p.locator("select.status").first().selectOption("Rejected");
+  await p.locator(".bulk", { hasText: "1 selected" }).waitFor();
+  await click("undo");
+  await click("filter:");
+  // Undo of a status change is withdrawn once the record is saved again.
+  const first = p.locator("button.record").first();
+  const editFirst = async () => {
+    await first.locator("b").click();
+    await p.locator('#pane [data-do^="edit:"]').click();
+  };
+  await p.locator("select.status").first().selectOption("Screening");
+  await editFirst();
+  await fill("notes", "Written after the status change");
+  await submit();
+  assert.equal(await p.locator('[data-do="undo"]').count(), 0);
+  // Finishing a step leaves a dated line in the timeline.
+  await editFirst();
+  await fill("next", "Call Priya");
+  await click("soon:Tomorrow");
+  await submit();
+  await click("nav:Overview");
+  await p
+    .locator(".task", { hasText: "Call Priya" })
+    .locator('[data-do^="done:"]')
+    .click();
+  await p.getByText("Follow up in a week").click();
+  await p.getByText("Follow-up set for").waitFor();
+  await click("nav:Applications");
+  await first.locator("b").click();
+  assert.match(
+    await p.locator(".timeline").innerText(),
+    /Today\s+Done: Call Priya/,
+  );
+  await click("close-pane");
+  await p.locator("button.record").first().focus();
+  await p.keyboard.press("ArrowDown");
+  assert.ok(
+    await p
+      .locator("button.record")
+      .nth(1)
+      .evaluate((el) => el === document.activeElement),
+  );
+  await p.keyboard.press("Control+k");
+  await p.locator("#find").fill("linear senior");
+  await p.keyboard.press("Enter");
+  assert.match(await p.locator(".pane-head").innerText(), /Linear/);
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".pane-head").count(), 0);
+  // A reviewed rewrite reaches the saved resume only without open questions.
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').click();
+  const waiting = () => p.locator(".suggestion").count();
+  assert.equal(await waiting(), 3);
+  assert.match(
+    await p.locator(".suggestion").first().innerText(),
+    /High priority/,
+  );
+  assert.ok((await p.locator(".diff del").count()) > 0);
+  await click("accept:2.0");
+  await submit();
+  assert.ok(await p.locator("dialog").isVisible());
+  await fill("bullet", "Rebuilt invoicing and cut failures by 12%");
+  await submit();
+  await p.getByText("Resume updated in your profile").waitFor();
+  assert.equal(await waiting(), 2);
+  const resume = async () => (await stored()).sample.resume;
+  assert.match(await resume(), /- Rebuilt invoicing and cut failures by 12%$/m);
+  await click("undo");
+  assert.equal(await waiting(), 3);
+  assert.match(await resume(), /- Worked on the billing service$/m);
+  // Undo takes back the bullet, not what was typed afterwards.
+  await click("accept:2.0");
+  await fill("bullet", "Rebuilt invoicing");
+  await submit();
+  await click("nav:Profile");
+  const typing = p.locator("[name=resume]");
+  await fill("resume", (await typing.inputValue()) + "\n- Later typing");
+  await p.waitForFunction(() =>
+    api.load().then((v) => v.current.sample.drafts["profile:resume"]),
+  );
+  await click("undo");
+  assert.match(
+    await typing.inputValue(),
+    /- Worked on the billing service\n[^]*- Later typing$/,
+  );
+  await click("revert");
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').click();
+  // Dismissed suggestions stay dismissed after leaving the session.
+  await click("reject:2.0");
+  await click("nav:History");
+  await p.getByText("2 to review").waitFor();
+  await p.locator('[data-do^="session:"]').click();
+  assert.equal(await waiting(), 2);
+  await click("review:dismissed");
+  await click("reopen:2.0");
+  await click("review:open");
+  assert.equal(await waiting(), 3);
+  // Keys on a closed status menu save nothing.
+  await click("nav:Applications");
+  const menu = p.locator("select.status").first();
+  const value = await menu.inputValue();
+  await menu.focus();
+  for (const key of ["End", "Home", "ArrowRight", "r"])
+    await p.keyboard.press(key);
+  assert.equal(await menu.inputValue(), value);
+  // Done keeps unsaved notes, and a double click changes one task only.
+  await editRow();
+  await fill("next", "Email Sam");
+  await click("soon:Tomorrow");
+  await submit();
+  await editRow();
+  await fill("notes", "Half-written");
+  await p.keyboard.press("Escape");
+  await p.getByText("Draft kept").waitFor();
+  await click("nav:Overview");
+  const due = await p.locator(".task").count();
+  await p
+    .locator(".task", { hasText: "Email Sam" })
+    .locator('[data-do^="done:"]')
+    .dblclick();
+  assert.equal(await p.locator(".task").count(), due - 1);
+  await click("nav:Applications");
+  await editRow();
+  assert.equal(
+    await p.locator("dialog [name=notes]").inputValue(),
+    "Half-written",
+  );
+  assert.match(await p.locator(".timeline").innerText(), /Done: Email Sam/);
+  await p.locator('[data-do^="discard:"]').click();
+  await click("close");
+  // Only a whole bullet that appears once can be replaced.
+  for (const [text, buttons] of [
+    ["Responsible for on-call rotation across 3 teams", 0],
+    ["Responsible for on-call\n- Responsible for on-call", 0],
+    ["Responsible for on-call\n  across three regions", 0],
+    ["Responsible for on-call", 1],
+  ]) {
+    await click("nav:Profile");
+    await fill("resume", "- " + text);
+    await p.locator("#profile .primary").click();
+    await click("nav:History");
+    await p.locator('[data-do^="session:"]').click();
+    assert.equal(await p.locator('[data-do="accept:2.2"]').count(), buttons);
+  }
+  // Undo never crosses from the sample into the personal workspace.
+  const personal = (await p.evaluate(() => api.load())).current.real.resume;
+  await click("accept:2.2");
+  await fill("bullet", "Ran on-call for 9 services");
+  await submit();
+  await p.locator('[data-do="undo"]').waitFor();
+  await click("demo");
+  assert.equal(await p.locator('[data-do="undo"]').count(), 0);
+  assert.equal(
+    (await p.evaluate(() => api.load())).current.real.resume,
+    personal,
+  );
+  await click("backup");
+  await click("demo");
+  // Profile edits stay marked until saved.
+  await click("nav:Profile");
+  await fill("target", "Staff Engineer");
+  await p.getByText("Unsaved changes").waitFor();
+  await click("nav:AI tools");
+  await p.getByText("Your profile has unsaved changes").waitFor();
+  await click("nav:Profile");
+  await click("revert");
+  assert.equal(
+    await p.locator("[name=target]").inputValue(),
+    "Senior Backend Engineer",
+  );
+  await app.close();
+  // The product workflows start from an older workspace with no new fields.
+  const uuid = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+  const job = (n, name, company, status, extra = {}) => ({
+    id: uuid(n),
+    name,
+    company,
+    status,
+    date: "2026-01-05",
+    due: "",
+    channel: "",
+    notes: "",
+    next: "",
+    ...extra,
+  });
+  const resumeText =
+    "Engineer, Northwind\n- Ran the payments API on Kubernetes\n- Wrote runbooks";
+  fs.rmSync(previous, { force: true });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      config: { provider: "Claude Code", model: "" },
+      real: {
+        jobs: [
+          job(1, "Backend Engineer", "Acme", "Saved", {
+            reached: "Saved",
+            channel: "https://jobs.example.com/acme/1?utm_source=x",
+            notes: "Needs Kubernetes and Rust.",
+          }),
+          job(2, "Platform Engineer", "Globex", "Applied"),
+          job(3, "Data Engineer", "Initech", "Saved", { reached: "Saved" }),
+        ],
+        people: [job(4, "Priya", "Acme, Inc.", "Draft")],
+        history: [],
+        resume: resumeText,
+        profile: "Backend engineer who likes reliable systems and clear docs",
+        target: "",
+      },
+    }),
+  );
+  await launch();
+  const row = (n) => p.locator(`#rows [data-do="show:jobs:${uuid(n)}"] b`);
+  const real = async () => (await stored()).real;
+  const find = async (k, n) => (await real())[k].find((x) => x.id === uuid(n));
+  // Counts stay counts while there are too few applications for a percentage.
+  assert.match(await p.locator(".stat").nth(2).innerText(), /of 1 application/);
+  assert.match(await p.locator(".aside").innerText(), /no next step/);
+  await click("nav:Applications");
+  await row(2).click();
+  // Old records say what is known instead of inventing a history.
+  assert.match(
+    await p.locator(".timeline").innerText(),
+    /Status changes are listed from now on/,
+  );
+  await p.locator("#log input").fill("Recruiter replied by email");
+  await p.keyboard.press("Enter");
+  await p.getByText("Added to the timeline").waitFor();
+  await p.locator("#pane select.status").selectOption("Screening");
+  const today = await p.evaluate(() =>
+    import("./data.js").then((m) => m.day()),
+  );
+  assert.deepEqual((await find("jobs", 2)).log, [
+    { at: today, note: "Recruiter replied by email" },
+    { at: today, status: "Screening" },
+  ]);
+  await click("undo");
+  assert.equal((await find("jobs", 2)).log.length, 1);
+  await p.locator('#pane [data-next="next"]').fill("Call back");
+  await p.locator('#pane [data-next="due"]').fill(today);
+  await p.locator("#log input").focus();
+  await p.getByText("Next step saved").waitFor();
+  assert.equal((await find("jobs", 2)).next, "Call back");
+  // The same posting with other tracking parameters is flagged while typing.
+  await click("edit:jobs");
+  await fill("channel", "https://www.jobs.example.com/acme/1/?ref=mail");
+  await p.getByText("You may already have this").waitFor();
+  await fill("name", "Backend Engineer");
+  await fill("company", "Acme");
+  await fill("pay", "$190,000");
+  await fill("location", "Remote");
+  // Opening Chrome keeps the new role even if nothing else is done.
+  await app.evaluate(({ shell }) => {
+    shell.openExternal = async () => {};
+    const cp = process.getBuiltinModule("child_process");
+    const spawn = cp.spawn;
+    cp.spawn = (file, args, options) => {
+      if (!/chrome\.exe$|^\/usr\/bin\/open$/.test(file))
+        return spawn(file, args, options);
+      const child = new cp.ChildProcess();
+      process.nextTick(() => {
+        child.emit("spawn");
+        child.emit("close", 0);
+      });
+      return child;
+    };
+  });
+  if (windows)
+    await app.evaluate((_, root) => {
+      process.env.LOCALAPPDATA = root;
+    }, tmp);
+  await click("simplify:jobs");
+  await p.getByText("Did you submit to Acme?").waitFor();
+  assert.equal((await real()).jobs[0].status, "Saved");
+  assert.equal((await real()).jobs[0].pay, "$190,000");
+  await p.keyboard.press("Escape");
+  await click("filter:Duplicates");
+  assert.equal(await p.locator("button.record").count(), 2);
+  await click("filter:");
+  await p.locator("#search").fill("190,000");
+  assert.equal(await p.locator("button.record").count(), 1);
+  await p.locator("#search").fill("");
+  await click("nav:Overview");
+  await p.locator('.today [data-do^="submitted:"]').click();
+  await submit();
+  const sent = (await real()).jobs[0];
+  assert.equal(sent.status, "Applied");
+  assert.equal(sent.next, "Follow up");
+  assert.equal(sent.opened, "");
+  assert.deepEqual(
+    sent.log.map((e) => e.status),
+    ["Saved", "Applied"],
+  );
+  // Dismissing a saved role is not an application, and moves to the next one.
+  await click("stat:5");
+  await row(1).click();
+  await p.keyboard.press("x");
+  await p.locator(".pane-head").getByText("Data Engineer").waitFor();
+  await click("nav:Overview");
+  assert.equal(await p.locator(".stat strong").first().innerText(), "2");
+  // View, filter and sort survive a restart.
+  await click("nav:Applications");
+  assert.match(await p.locator("header p").innerText(), /^2 applied/);
+  await click("filter:Applied");
+  await click("sort:company");
+  await app.close();
+  await launch();
+  await click("nav:Applications");
+  assert.equal(
+    await p.locator('[data-do="filter:Applied"]').getAttribute("aria-pressed"),
+    "true",
+  );
+  await p.getByLabel("Sort by Company, now ascending").waitFor();
+  await click("filter:");
+  await click("view:Board");
+  await p
+    .locator(`[data-drag="jobs:${uuid(2)}"]`)
+    .dragTo(p.locator('[data-drop="Interview"]'));
+  await p.getByText("Globex moved to Interview").waitFor();
+  assert.equal((await find("jobs", 2)).status, "Interview");
+  await click("view:Table");
+  // Role match links to the job, and quotes are checked against the resume.
+  fs.writeFileSync(
+    answer,
+    `Good fit for the API work. Rust is the gap.
+
+| Requirement | Evidence | Verdict |
+| --- | --- | --- |
+| Kubernetes | "Ran the payments API on Kubernetes" | Shown |
+| Rust | None | Not shown |
+| Scale | "Served a billion users" | Partial |`,
+  );
+  await row(1).click();
+  await click("compare:" + uuid(1));
+  await p.locator("#run .primary").click();
+  await p.locator(".verified").waitFor();
+  assert.equal(await p.locator(".verified").count(), 1);
+  assert.equal(await p.locator(".unverified").count(), 1);
+  await click("nav:Applications");
+  await row(1).click();
+  await p.getByText("1 shown, 1 partly shown, 1 not shown").waitFor();
+  await p.locator("#pane").getByText("AI assessment").waitFor();
+  // A LinkedIn rewrite reaches the saved profile text.
+  fs.writeFileSync(
+    answer,
+    `Solid start.
+
+| Original | Rewrite | Reason | Necessity |
+| --- | --- | --- | --- |
+| Backend engineer who likes reliable systems | Backend engineer who builds reliable payment systems | Says what you build | 9 |`,
+  );
+  await click("nav:AI tools");
+  await click("agent:1");
+  await p.locator("#run .primary").click();
+  await click("accept:2.0");
+  await p.getByText("LinkedIn text updated").waitFor();
+  assert.equal(
+    (await real()).profile,
+    "Backend engineer who builds reliable payment systems and clear docs",
+  );
+  // An AI draft lands on the contact, and sending it is recorded by hand.
+  fs.writeFileSync(answer, "Hi Priya, could we talk about the backend role?");
+  await click("nav:Outreach");
+  await p.locator("button.record b").click();
+  await p.locator("#pane").getByText("Also at").waitFor();
+  await p.locator('#pane [data-do^="edit:"]').click();
+  await p.locator("dialog [name=job]").selectOption(uuid(1));
+  await submit();
+  await click("write:" + uuid(4));
+  assert.equal(await p.locator("#run select").inputValue(), uuid(1));
+  await p.locator("#run .primary").click();
+  await click("log:2");
+  await p.getByText("Saved as a draft").waitFor();
+  assert.match(await p.locator("[data-message]").inputValue(), /Hi Priya/);
+  await click("nav:History");
+  await p.getByText("Send your message to Priya").click();
+  await click("mark-sent:" + uuid(4));
+  await submit();
+  const priya = await find("people", 4);
+  assert.equal(priya.status, "Sent");
+  assert.equal(priya.draft, "");
+  assert.match(priya.log.at(-1).note, /Hi Priya/);
+  assert.ok(priya.due > today);
+  await p.getByText("No reply for 0 days").waitFor();
+  await p.locator("#pane").getByText("Draft message").count();
+  assert.equal(await p.locator('#pane [data-do^="session:"]').count(), 1);
+  // Everything above survives a backup, and bad new fields are refused.
+  const check = (v) =>
+    p.evaluate(
+      (v) =>
+        import("./backup.js").then(({ validateBackup }) => {
+          try {
+            validateBackup(v);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      v,
+    );
+  const whole = { config: { provider: "", model: "" }, real: await real() };
+  assert.equal(await check(whole), true);
+  for (const damage of [
+    (v) => (v.real.jobs[0].log[0].at = "yesterday"),
+    (v) => (v.real.jobs[0].log[0].extra = "x"),
+    (v) => (v.real.people[0].job = "nobody"),
+    (v) => (v.real.jobs[0].draft = "not for jobs"),
+    (v) => (v.real.history[0].decisions = { "2.0": "maybe" }),
+  ]) {
+    const broken = structuredClone(whole);
+    damage(broken);
+    assert.equal(await check(broken), false, String(damage));
+  }
+  // Deleting a role clears the contact's link, and undo brings both back.
+  await click("nav:Applications");
+  await row(1).click();
+  await p.locator('#pane [data-do^="edit:"]').click();
+  await click("delete:jobs:" + uuid(1));
+  await submit();
+  assert.equal((await find("people", 4)).job, "");
+  await click("undo");
+  assert.equal((await find("people", 4)).job, uuid(1));
+  // A session can be stopped from the activity list.
+  await click("nav:AI tools");
+  await click("agent:2");
+  await fill("input", "SLOW_TEST");
+  await p.locator("#run .primary").click();
+  await click("nav:History");
+  await p.locator('[data-do^="stop:"]').click();
+  await p.locator("#rows").getByText("Stopped").waitFor();
+  await click("filter:Stopped");
+  assert.equal(await p.locator('#rows [data-do^="session:"]').count(), 1);
+  assert.equal(await p.locator('[data-do^="retry:"]').count(), 1);
+  // Several roles are compared one at a time, without leaving the page.
+  const match =
+    "Good fit.\n\n| Requirement | Evidence | Verdict |\n| --- | --- | --- |\n| Go | None | Not shown |";
+  fs.writeFileSync(answer, match);
+  await click("nav:Applications");
+  for (const n of [2, 3]) {
+    await row(n).click();
+    await p.locator('#pane [data-do^="edit:"]').click();
+    await fill("notes", n === 2 ? "Needs Go. SLOW_TEST" : "Needs Go.");
+    await submit();
+  }
+  await p.locator('[data-pick="all"]').click();
+  await click("compareAll");
+  await p.locator("dialog").getByText("no job description").waitFor();
+  const asked = requests().length;
+  await submit();
+  await p.getByText(/Comparing \d roles/).waitFor();
+  assert.ok(await p.locator("#rows .record").first().isVisible());
+  await click("nav:History");
+  await p.locator('[data-do="filter:Queued"]').waitFor();
+  assert.equal(
+    await p.locator('[data-do="filter:In progress"] span').innerText(),
+    "1",
+  );
+  // Stopping one lets the others continue. Order in the queue can vary.
+  for (let i = 0; i < 40; i++) {
+    const slow = p
+      .locator("#rows .task", { hasText: "Globex" })
+      .first()
+      .locator('[data-do^="stop:"]');
+    if (!(await slow.count())) break;
+    await slow.click();
+    await p.waitForTimeout(250);
+  }
+  await p.getByText(/role match(es are| is) ready/).waitFor();
+  assert.ok(requests().length > asked);
+  assert.equal(await p.locator('[data-do="filter:Queued"]').count(), 0);
+  // A failure stops the rest instead of using up the plan.
+  await click("config");
+  await pick("Gemini", "gemini-test");
+  await click("nav:Applications");
+  await p.locator('[data-pick="all"]').click();
+  await click("compareAll");
+  await submit();
+  await p.getByText(/rest need attention/).waitFor();
+  await click("nav:History");
+  assert.ok(
+    (await p.getByText("Not started, because the session before").count()) > 0,
+  );
+  await click("config");
+  await pick("Claude Code", "sonnet");
+  // Due steps are announced once a day, only behind other windows, by count.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.notes = [];
+    ipcMain.removeHandler("notify");
+    ipcMain.handle("notify", (_, text) => !!notes.push(text));
+  });
+  await p.addInitScript(() => {
+    const every = window.setInterval;
+    window.setInterval = (run, ms) =>
+      ms === 60000 ? (window.minute = run) : every(run, ms);
+    window.focused = true;
+    document.hasFocus = () => window.focused;
+    Date.prototype.getHours = () => 10;
+  });
+  await p.reload();
+  await p.waitForSelector("nav .active");
+  const minute = () => p.evaluate(() => window.minute());
+  await minute();
+  await p.evaluate(() => (window.focused = false));
+  await minute();
+  await minute();
+  const notes = await app.evaluate(() => globalThis.notes);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^\d+ next steps? (is|are) due$/);
+  // Rules that are easier to check directly.
+  const rules = await p.evaluate(async () => {
+    const m = await import("./records.js");
+    const job = (id, channel, name = "Engineer", company = "Acme") => ({
+      id,
+      channel,
+      name,
+      company,
+    });
+    const pair = (a, b) => m.duplicates([a, b]).size;
+    return {
+      diff: m.diff("built the old api", "built the new api fast"),
+      postings: pair(job(1, "https://a.com/1"), job(2, "https://a.com/2")),
+      sites: pair(job(1, "https://a.com/1"), job(2, "https://b.com/9")),
+      ids: pair(
+        job(1, "https://a.com/j?gh_jid=1", "A"),
+        job(2, "https://a.com/j?gh_jid=2", "B"),
+      ),
+      passages: [
+        m.findPassage("I like Go. I like Go. I build APIs", "I like Go", false),
+        m.findPassage("I like Go. I build APIs", "I build APIs", false)?.start,
+        m.findPassage("- I build APIs for banks", "I build APIs", true),
+      ],
+      plain: m.suggestions({
+        index: 0,
+        messages: [
+          { role: "assistant", content: "| a | b |\n|---|---|\n| 1 | 2 |" },
+        ],
+      }).length,
+    };
+  });
+  assert.deepEqual(rules, {
+    diff: [
+      ["", "built the"],
+      ["del", "old"],
+      ["ins", "new"],
+      ["", "api"],
+      ["ins", "fast"],
+    ],
+    postings: 0,
+    sites: 2,
+    ids: 0,
+    passages: [null, 11, null],
+    plain: 0,
+  });
+  await click("nav:Applications");
+  await row(2).click();
+  // A narrow window keeps every page inside its width.
+  await p.setViewportSize({ width: 400, height: 700 });
+  assert.equal(await p.locator("#rows").isVisible(), false);
+  assert.ok(await p.locator(".pane-head").isVisible());
+  await click("close-pane");
+  for (const name of ["Overview", "Applications", "AI tools", "Profile"]) {
+    await click("nav:" + name);
+    assert.ok(
+      await p
+        .locator("main")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      name + " scrolls sideways",
+    );
+  }
   assert.deepEqual(errors, []);
   console.log("Smoke tests passed");
 } finally {

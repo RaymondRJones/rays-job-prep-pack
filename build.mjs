@@ -36,6 +36,22 @@ for (const [pkg, files] of Object.entries({
     fs.copyFileSync("node_modules/" + pkg + "/" + name, dir + target);
   }
 }
+// The packaged app leaves out node_modules, so ship the Chrome driver with it.
+fs.rmSync(dir + "playwright-core", { recursive: true, force: true });
+for (const name of [
+  "index.js",
+  "package.json",
+  "browsers.json",
+  "LICENSE",
+  "NOTICE",
+  "ThirdPartyNotices.txt",
+  "lib",
+])
+  fs.cpSync(
+    "node_modules/playwright-core/" + name,
+    dir + "playwright-core/" + name,
+    { recursive: true },
+  );
 const nodes = JSON.parse(
   fs.readFileSync("node_modules/lucide-static/icon-nodes.json"),
 );

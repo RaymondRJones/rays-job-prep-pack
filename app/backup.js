@@ -34,7 +34,17 @@ export function validateBackup(v) {
     "profile",
     "resume",
     "drafts",
+    "answers",
+    "autoSubmit",
   ]);
+  if (d.autoSubmit !== undefined) check(typeof d.autoSubmit === "boolean");
+  if (d.answers !== undefined) {
+    check(Array.isArray(d.answers) && d.answers.length <= 5000);
+    for (const a of d.answers) {
+      fields(a, ["question", "answer", "company"]);
+      check([a.question, a.answer, a.company].every(text));
+    }
+  }
   check([d.target, d.profile, d.resume].every(text));
   const ids = new Set();
   for (const key of ["jobs", "people", "history"]) {
@@ -61,8 +71,22 @@ export function validateBackup(v) {
           "notes",
           "next",
           "reached",
+          "log",
+          ...(key === "jobs"
+            ? ["location", "pay", "opened"]
+            : ["job", "draft"]),
         ]);
-        check(Object.values(x).every(text) && text(x.name) && text(x.company));
+        const { log = [], ...rest } = x;
+        check(
+          Object.values(rest).every(text) && text(x.name) && text(x.company),
+        );
+        check(Array.isArray(log) && log.length <= 1000);
+        for (const entry of log) {
+          fields(entry, ["at", "status", "note", "done"]);
+          check(date(entry.at) && Object.values(entry).every(text));
+        }
+        check(!x.opened || date(x.opened));
+        check(!x.job || uuid.test(x.job));
         check(x.due === "" || date(x.due));
         check((key === "jobs" ? stages : contacts).includes(x.status));
         if (x.reached !== undefined) check(stages.includes(x.reached));
@@ -88,12 +112,17 @@ export function validateBackup(v) {
               "status",
               "notes",
               "next",
-            ].includes(parts[3]),
+              "location",
+              "pay",
+              "job",
+              "draft",
+            ].includes(parts[3]) &&
+            (parts[3] !== "job" || value === "" || uuid.test(value)),
         );
       } else
         check(
-          /^(profile:(target|resume|profile)|tool:[0-5])$/.test(name) ||
-            (/^role:[0-5]$/.test(name) && (value === "" || uuid.test(value))) ||
+          /^(profile:(target|resume|profile)|tool:[0-6])$/.test(name) ||
+            (/^role:[0-6]$/.test(name) && (value === "" || uuid.test(value))) ||
             (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
         );
     }
@@ -109,7 +138,18 @@ function session(s) {
     "config",
     "messages",
     "restored",
+    "job",
+    "person",
+    "decisions",
   ]);
+  for (const id of [s.job, s.person]) check(id === undefined || uuid.test(id));
+  if (s.decisions !== undefined) {
+    check(object(s.decisions));
+    for (const [name, value] of Object.entries(s.decisions))
+      check(
+        /^\d+\.\d+$/.test(name) && ["accepted", "dismissed"].includes(value),
+      );
+  }
   if (s.restored !== undefined) check(typeof s.restored === "boolean");
   config(s.config, true);
   check(

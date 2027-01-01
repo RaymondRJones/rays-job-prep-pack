@@ -1,0 +1,404 @@
+// Rules about records and AI sessions. Nothing here touches the page.
+import { marked } from "./vendor/marked.esm.js";
+import { day } from "./data.js";
+
+export const steps = ["Saved", "Applied", "Screening", "Interview", "Offer"];
+export const closed = ["Rejected", "Withdrawn", "Dismissed", "Closed"];
+export const active = [...steps.slice(1), "Sent", "Replied", "Meeting"];
+export const reached = (x, stage) =>
+  steps.indexOf(steps.includes(x.status) ? x.status : x.reached) >=
+  steps.indexOf(stage);
+// Roles dropped before applying were never applications. Older records do not
+// say how far they got, so a closed one without that still counts.
+export const applied = (x) =>
+  x.status !== "Saved" && !(closed.includes(x.status) && x.reached === "Saved");
+// A record dated when it was saved or drafted gets a new date once it is sent.
+export const sends = (from, to) =>
+  ["Saved", "Draft"].includes(from) && active.includes(to);
+
+export const logged = (x, entry) => ({ log: [...(x.log ?? []), entry] });
+// The one place records change, so the timeline cannot miss a status.
+// Rejected and withdrawn roles keep the furthest stage they got to.
+export function update(x, v) {
+  const next = { ...v },
+    was = x.status;
+  if (v.status && v.status !== x.status) {
+    const entry = {
+      at: !x.status || sends(x.status, v.status) ? (v.date ?? x.date) : day(),
+      status: v.status,
+    };
+    const message = v.draft ?? x.draft;
+    if (x.status === "Draft" && v.status === "Sent" && message?.trim()) {
+      entry.note = message.trim();
+      next.draft = "";
+    }
+    if (x.opened && v.status !== "Saved") next.opened = "";
+    Object.assign(next, logged(v.log ? v : x, entry));
+  } else if (v.date && v.date !== x.date) {
+    // Correcting the date also corrects the entry that came from it.
+    const last = x.log?.findLast((entry) => entry.status);
+    if (last?.at === x.date && last.status === x.status)
+      next.log = (v.log ?? x.log).map((entry) =>
+        entry === last ? { ...entry, at: v.date } : entry,
+      );
+  }
+  return Object.assign(
+    x,
+    next,
+    steps.includes(v.status)
+      ? { reached: v.status }
+      : steps.includes(was) && !x.reached
+        ? { reached: was }
+        : {},
+  );
+}
+// When this person was last in touch, as far as the record shows.
+export const lastContact = (x) =>
+  [
+    ...(x.status === "Draft" ? [] : [x.date]),
+    ...(x.log ?? [])
+      .filter(
+        (e) => e.note || ["Sent", "Replied", "Meeting"].includes(e.status),
+      )
+      .map((e) => e.at),
+  ]
+    .sort()
+    .at(-1) ?? "";
+export const unsent = (x) => !!x.draft?.trim() && !closed.includes(x.status);
+export const daysSince = (d) =>
+  Math.round((Date.parse(day()) - Date.parse(d)) / 86400000);
+
+// Duplicates
+const plain = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}+#]+/gu, " ")
+    .trim();
+export const company = (text) =>
+  plain(text)
+    .replace(/ (inc|llc|ltd|corp|gmbh)$/, "")
+    .trim();
+const tracking =
+  /^(utm_.*|ref|refid|src|source|gh_src|lever-source.*|trk|trackingid|fbclid|gclid)$/i;
+function address(text) {
+  const value = String(text ?? "").trim();
+  if (!/^(https?:\/\/|[\w-]+(\.[\w-]+)+([/?#:]|$))/i.test(value)) return null;
+  const full = /^https?:/i.test(value) ? value : "https://" + value;
+  return URL.canParse(full) ? new URL(full) : null;
+}
+// The same posting often arrives with different tracking parameters.
+export function linkKey(text) {
+  const url = address(text);
+  if (!url) return "";
+  const params = [...url.searchParams]
+    .filter(([name]) => !tracking.test(name))
+    .map((pair) => pair.join("="))
+    .sort()
+    .join("&");
+  return (
+    url.hostname.replace(/^www\./, "") +
+    url.pathname.replace(/\/+$/, "") +
+    (params && "?" + params) +
+    (/^#!?\//.test(url.hash) ? url.hash : "")
+  );
+}
+const host = (key) => key.split(/[/?#]/)[0];
+const roleKey = (x) =>
+  company(x.company ?? "") && plain(x.name ?? "")
+    ? company(x.company) + "|" + plain(x.name)
+    : "";
+// One employer can post the same title twice. Different links on the same site
+// are different postings, the same title on two sites is probably one.
+function same(a, b) {
+  const [x, y] = [linkKey(a.channel), linkKey(b.channel)];
+  if (x && x === y) return true;
+  return (
+    !!roleKey(a) &&
+    roleKey(a) === roleKey(b) &&
+    !(x && y && host(x) === host(y))
+  );
+}
+export const duplicateOf = (x, jobs) =>
+  jobs.find((other) => other.id !== x.id && same(x, other));
+export function duplicates(jobs) {
+  const groups = new Map(),
+    found = new Map();
+  for (const x of jobs)
+    for (const key of [linkKey(x.channel), roleKey(x)])
+      if (key) groups.set(key, [...(groups.get(key) ?? []), x]);
+  for (const group of groups.values())
+    if (group.length > 1)
+      for (const x of group) {
+        const other = duplicateOf(x, group);
+        if (other) found.set(x.id, other);
+      }
+  return found;
+}
+
+// AI answers
+const words = (text) => text.split(/\s+/).filter(Boolean);
+const cellText = (tokens) =>
+  tokens
+    .map((t) =>
+      t.tokens
+        ? cellText(t.tokens)
+        : ["html", "br"].includes(t.type)
+          ? " "
+          : t.text,
+    )
+    .join("");
+const parsed = new WeakMap();
+// Long answers can stall the parser, so those stay plain text.
+function blocks(message) {
+  if (!parsed.has(message)) {
+    let list = [];
+    try {
+      if (message.content.length <= 20000) list = marked.lexer(message.content);
+    } catch {
+      // The plain answer is still shown.
+    }
+    parsed.set(message, [...list]);
+  }
+  return parsed.get(message);
+}
+const tables = (message) =>
+  blocks(message)
+    .filter((t) => t.type === "table")
+    .map((t) => ({
+      heads: t.header.map((c) => cellText(c.tokens).trim().toLowerCase()),
+      rows: t.rows.map((row) => row.map((c) => cellText(c.tokens).trim())),
+    }));
+const at = (heads, pattern) => heads.findIndex((name) => pattern.test(name));
+// What the answer says before its first heading or table.
+export function summary(message) {
+  const list = blocks(message);
+  const end = list.findIndex((t) => ["heading", "table"].includes(t.type));
+  return list
+    .slice(0, Math.max(end, 0))
+    .map((t) => t.raw)
+    .join("");
+}
+export const priorities = ["High", "Medium", "Low"];
+// Reads the rewrite tables the resume and LinkedIn prompts ask for. Anything
+// else gives an empty list and the answer is shown as written.
+export function suggestions(s) {
+  if (s.index > 1) return [];
+  return s.messages.flatMap((m, i) => {
+    if (m.role !== "assistant") return [];
+    let row = 0;
+    return tables(m).flatMap(({ heads, rows }) => {
+      const from = at(heads, /^(bullet|quote|original)/),
+        to = at(heads, /^(rewrite|suggest)/),
+        why = at(heads, /^(what is missing|missing|reason|why)/),
+        score = at(heads, /^score/),
+        need = at(heads, /^necessity/);
+      if (from < 0 || to < 0 || from === to) return [];
+      return rows.flatMap((cells) => {
+        const key = i + "." + row++;
+        const [before, after] = [cells[from] ?? "", cells[to] ?? ""];
+        const points = parseFloat(cells[score]),
+          weight = parseFloat(cells[need]);
+        if (
+          points >= 8 ||
+          words(after).length < 4 ||
+          /^(leave|keep|no change|unchanged|n\/a)\b/i.test(after)
+        )
+          return [];
+        const level =
+          weight >= 8 || points <= 3
+            ? "High"
+            : weight >= 5 || points <= 6
+              ? "Medium"
+              : weight || points
+                ? "Low"
+                : "Medium";
+        return [
+          {
+            key,
+            message: i,
+            before: unquote(before),
+            after: unquote(after),
+            why: cells[why] ?? "",
+            score: Number.isNaN(points) ? "" : points,
+            priority: level,
+            state: s.decisions?.[key] ?? "open",
+          },
+        ];
+      });
+    });
+  });
+}
+export const openSuggestions = (s) =>
+  suggestions(s).filter((x) => x.state === "open");
+const unquote = (text) =>
+  text
+    .trim()
+    .replace(/^(?:[-*•·▪◦–—]|\d+[.)])\s+/, "")
+    .replace(/^["“”`]+|["“”`]+$/g, "")
+    .trim();
+// Allows for different spacing and quote marks.
+function pattern(quote) {
+  const clean = unquote(quote).replace(/\.$/, "");
+  if (clean.length < 8) return "";
+  return words(clean)
+    .map((word) =>
+      word
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/['‘’]/g, "['‘’]")
+        .replace(/["“”]/g, '["“”]'),
+    )
+    .join("\\s+");
+}
+export function findQuote(text, quote) {
+  const source = pattern(quote);
+  return !!source && new RegExp(source).test(text);
+}
+// Where to put a rewrite. The passage must appear exactly once, and a resume
+// bullet must match whole, or the edit could land in the wrong job.
+export function findPassage(text, quote, bullet) {
+  const source = pattern(quote);
+  if (!source) return null;
+  const [lead, end] = bullet
+    ? ["^([ \\t]*(?:[-*•·▪◦–—]|\\d+[.)])?[ \\t]*)", "(?=[ \\t]*\\r?$)"]
+    : ["(?<![\\p{L}\\p{N}])()", "(?![\\p{L}\\p{N}])"];
+  const found = [
+    ...text.matchAll(new RegExp(`${lead}(${source}\\.?)${end}`, "gmu")),
+  ];
+  if (found.length !== 1) return null;
+  const [{ index, 1: before, 2: now }] = found,
+    rest = text.slice(index + before.length + now.length);
+  // A next line in lowercase is the rest of the same bullet.
+  if (bullet && /^[ \t]*\r?\n[ \t]*[a-z(&,]/.test(rest)) return null;
+  return { now, start: index + before.length };
+}
+// The requirement table of a role match, or null.
+export function roleMatch(s) {
+  for (const m of s.index === 6 ? s.messages.toReversed() : []) {
+    if (m.role !== "assistant") continue;
+    for (const { heads, rows } of tables(m)) {
+      const need = at(heads, /^requirement/),
+        verdict = at(heads, /^verdict/);
+      if (need < 0 || verdict < 0) continue;
+      const pick = (pattern) =>
+        rows
+          .filter((cells) => pattern.test(cells[verdict] ?? ""))
+          .map((cells) => cells[need]);
+      return {
+        shown: pick(/^shown/i),
+        partial: pick(/^partial/i),
+        missing: pick(/^not shown/i),
+        unclear: pick(/^unclear/i),
+      };
+    }
+  }
+  return null;
+}
+// Word changes as [kind, text], where kind is "", "del" or "ins".
+export function diff(before, after) {
+  const a = words(before),
+    b = words(after);
+  if (a.length * b.length > 250000)
+    return [
+      ["del", a.join(" ")],
+      ["ins", b.join(" ")],
+    ];
+  const size = a.map(() => new Uint16Array(b.length + 1));
+  size.push(new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      size[i][j] =
+        a[i] === b[j]
+          ? size[i + 1][j + 1] + 1
+          : Math.max(size[i + 1][j], size[i][j + 1]);
+  const out = [];
+  const add = (kind, word) =>
+    out.at(-1)?.[0] === kind
+      ? (out.at(-1)[1] += " " + word)
+      : out.push([kind, word]);
+  for (let i = 0, j = 0; i < a.length || j < b.length;)
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      add("", a[i++]);
+      j++;
+    } else if (
+      j === b.length ||
+      (i < a.length && size[i + 1][j] >= size[i][j + 1])
+    )
+      add("del", a[i++]);
+    else add("ins", b[j++]);
+  return out;
+}
+
+// Sent or applied, two weeks without a change and nothing planned.
+export const quiet = (x) =>
+  ["Applied", "Sent"].includes(x.status) &&
+  !x.due &&
+  daysSince(lastContact({ ...x, log: x.log ?? [] })) >= 14;
+// Every line is counted from the records. Nothing is estimated.
+export function blockers(data, connected) {
+  const jobs = data.jobs.filter(applied),
+    list = [],
+    count = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+  const add = (action, label, text) => list.push({ action, label, text });
+  if (connected && !data.resume.trim())
+    add(
+      "nav:Profile",
+      "Add resume",
+      "No resume saved, so AI advice stays generic.",
+    );
+  for (const x of data.jobs.filter((x) => x.status === "Interview")) {
+    if (data.history.some((s) => [2, 4].includes(s.index) && linked(s, x)))
+      continue;
+    add(
+      "prepare:jobs:" + x.id,
+      "Prepare",
+      `Interview stage at ${x.company}, no practice or prep session yet.`,
+    );
+    break;
+  }
+  const review = data.history.find((s) =>
+    openSuggestions(s).some((x) => x.priority === "High"),
+  );
+  if (review) {
+    const n = openSuggestions(review).filter((x) => x.priority === "High");
+    add(
+      "session:" + review.id,
+      "Review",
+      `${count(n.length, "high-priority suggestion")} open in ${review.title}.`,
+    );
+  }
+  const idle = data.jobs.filter((x) => active.includes(x.status) && !x.due);
+  if (idle.length)
+    add(
+      "idle",
+      "Plan",
+      `${count(idle.length, "active application has", "active applications have")} no next step.`,
+    );
+  const heard = jobs.filter((x) => reached(x, "Screening")).length,
+    met = jobs.filter((x) => reached(x, "Interview")).length;
+  if (jobs.length >= 10 && heard / jobs.length < 0.1)
+    add(
+      "agent:0",
+      "Check resume",
+      `${heard} of ${jobs.length} applications reached a screening.`,
+    );
+  else if (met >= 5 && !jobs.some((x) => reached(x, "Offer")))
+    add(
+      "agent:2",
+      "Practice",
+      `${met} roles reached an interview, no offer yet.`,
+    );
+  const saved = data.jobs.filter((x) => x.status === "Saved").length;
+  if (saved >= 5 && !jobs.some((x) => daysSince(x.date) < 7))
+    add(
+      "stat:5",
+      "Decide",
+      `No applications in the last 7 days, with ${saved} saved roles waiting.`,
+    );
+  return list;
+}
+// Sessions from before this link existed are matched by role and company.
+export function linked(s, job) {
+  if (s.job) return s.job === job.id;
+  const { role } = JSON.parse(s.messages[1].content);
+  return role?.title === job.name && role.company === job.company;
+}

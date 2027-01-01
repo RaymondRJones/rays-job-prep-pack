@@ -1,0 +1,284 @@
+import { day } from "./data.js";
+import {
+  approved,
+  combine,
+  open,
+  remember,
+  suggestPrompt,
+  useSuggestions,
+} from "./answers.js";
+
+const blocked = {
+  signin:
+    "This employer needs you to sign in or create an account. Do that in Chrome, then continue.",
+  noform:
+    "No application form was found. Open the form in Chrome, then continue.",
+  nosubmit:
+    "The answers are filled in, but no submit button was found. Finish in Chrome.",
+  captcha:
+    "The site wants to check that you are human. Complete the check in Chrome.",
+  unconfirmed:
+    "The site did not confirm the application. Check Chrome for errors before marking it as applied.",
+};
+
+// ui.js owns the workspace and dialog, so they are passed in.
+export function createApply(ui) {
+  const { dialog, esc, btn, modal, toast, save, render, getData, update } = ui;
+  // Closing the dialog abandons the run, so late results are ignored.
+  let run = 0,
+    current;
+  const live = (id) => id === run && dialog.open;
+  const view = (title, html, submit, action) => {
+    modal(title, html, submit, action);
+    dialog.querySelector("form").id = "apply";
+  };
+  const working = (text) =>
+    view(
+      "Apply to " + current.job.company,
+      `<p class="working" role="status">${esc(text)}</p>`,
+    );
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    if (current) run++;
+    current = null;
+  });
+  // Each view replaces the last one without ending the run.
+  async function begin(job) {
+    const id = ++run;
+    current = { job, data: getData() };
+    if (!(await api.applyInstalled())) {
+      if (id === run) setup();
+      return;
+    }
+    if (id === run) await go(() => api.applyStart(job.url));
+  }
+  function setup() {
+    view(
+      "Set up Simplify once",
+      "<p>RayJobPrep applies in its own Chrome profile, separate from your everyday one. Add Simplify Copilot and sign in there once. Chrome remembers it.</p>" +
+        btn("applySetup", "Open setup in Chrome", "external-link") +
+        "<p>You can also continue without Simplify. RayJobPrep then fills in your saved and approved answers only.</p>",
+      () => go(() => api.applyStart(current.job.url)),
+      "Start application",
+    );
+  }
+  async function go(step) {
+    const id = run,
+      { job, data } = current;
+    working(
+      "Opening the application and filling it in. Leave the Chrome window alone for a moment…",
+    );
+    const r = await step().catch(() => ({
+      error: "Chrome stopped responding.",
+    }));
+    if (live(id)) await show(r);
+    // The employer has it even if this dialog was closed while it was sent.
+    else if (r.submitted) finish(job, data);
+  }
+  async function show(r) {
+    const { job, data } = current;
+    if (r.error) return stop(r.error, true);
+    if (r.submitted) return finish(job, data);
+    if (r.filled) {
+      askLater(job, data);
+      dialog.close();
+      return toast(
+        "Filled in. Review and submit in Chrome, then answer Did you submit?",
+      );
+    }
+    if (r.blocked)
+      return stop(
+        blocked[r.blocked],
+        ["signin", "noform"].includes(r.blocked),
+        !["signin", "noform"].includes(r.blocked),
+      );
+    const id = run;
+    const fields = combine(r.fields, (data.answers ??= []), job);
+    if (!r.problems && data.autoSubmit && approved(fields))
+      return send(fields, {}, true);
+    const config = ui.getConfig();
+    const questions = open(fields);
+    let note = "";
+    if (questions.length && config.provider) {
+      working(
+        "Drafting answers to " +
+          questions.length +
+          (questions.length === 1 ? " question…" : " questions…"),
+      );
+      const reply = await api
+        .model(
+          config,
+          crypto.randomUUID(),
+          suggestPrompt(questions, data.answers, job, data),
+        )
+        .catch(() => ({ error: true }));
+      if (!live(id)) return;
+      if (reply.error || !useSuggestions(fields, reply))
+        note = "Your AI agent could not draft answers this time.";
+    } else if (questions.length)
+      note = "Connect an AI agent to get suggested answers.";
+    review(fields, r, note);
+  }
+  function control(f, i) {
+    const name = `name="f${i}"`,
+      required = f.required ? "required" : "";
+    if (f.type === "file")
+      return f.value
+        ? `<input value="${esc(f.value)}" disabled>`
+        : `<input type="file" ${name} ${required} accept=".pdf,.doc,.docx,.rtf,.txt">`;
+    if (f.options)
+      return `<select ${name} ${required}><option value=""></option>${[
+        ...new Set([...(f.value ? [f.value] : []), ...f.options]),
+      ]
+        .map(
+          (o) =>
+            `<option ${o === f.value ? "selected" : ""}>${esc(o)}</option>`,
+        )
+        .join("")}</select>`;
+    return f.type === "textarea"
+      ? `<textarea ${name} ${required}>${esc(f.value)}</textarea>`
+      : `<input ${name} ${required} value="${esc(f.value)}">`;
+  }
+  function review(fields, r, note) {
+    const row = (f) =>
+      `<label class="answer"><span>${esc(f.label)}<em class="from ${f.source === "Needs you" || f.source === "Suggested" ? "check" : ""}">${esc(f.source)}</em></span>${control(f, fields.indexOf(f))}${f.basis ? `<small>Based on: ${esc(f.basis)}</small>` : ""}</label>`;
+    current.shown = fields;
+    const order = [
+      "Needs you",
+      "Suggested",
+      "On the form",
+      "Attached",
+      "Saved",
+    ];
+    const main = fields
+      .filter((f) => f.source !== "Optional")
+      .sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
+    const optional = fields.filter((f) => f.source === "Optional");
+    const notices = [
+      r.problems?.length && "Check these answers: " + r.problems.join(", "),
+      r.next && "This is the next page of the application.",
+      r.simplify === false &&
+        "Simplify did not fill this form, so check every answer.",
+      note,
+    ].filter(Boolean);
+    view(
+      "Review application to " + current.job.company,
+      notices.map((n) => `<div class="notice">${esc(n)}</div>`).join("") +
+        main.map(row).join("") +
+        (optional.length
+          ? `<details><summary>Optional questions (${optional.length})</summary>${optional.map(row).join("")}</details>`
+          : "") +
+        `<label class="tick"><input type="checkbox" name="remember" checked>Save these answers for next time</label>
+   <label class="tick"><input type="checkbox" name="auto" ${current.data.autoSubmit ? "checked" : ""}>Submit without asking when I have already approved every answer</label>` +
+        btn("applyFill", "Fill in only, I’ll submit in Chrome", "", "link"),
+      () => accept(fields, true),
+      "Approve & submit",
+    );
+  }
+  async function accept(fields, submit) {
+    const form = dialog.querySelector("form"),
+      { data, job } = current;
+    if (!form.reportValidity()) return;
+    const files = {};
+    for (const [i, f] of fields.entries()) {
+      const el = form.elements["f" + i];
+      if (!el) continue;
+      if (f.type !== "file") f.value = el.value.trim();
+      else if (el.files[0]) {
+        if (el.files[0].size > 12000000)
+          return toast("Choose a file under 12 MB.");
+        files[f.key] = {
+          name: el.files[0].name,
+          type: el.files[0].type,
+          bytes: new Uint8Array(await el.files[0].arrayBuffer()),
+        };
+      }
+    }
+    data.autoSubmit = form.elements.auto.checked;
+    if (form.elements.remember.checked)
+      for (const f of fields)
+        if (f.type !== "file" && f.value)
+          remember(data.answers, f, job, f.value);
+    save();
+    return send(fields, files, submit);
+  }
+  function send(fields, files, submit) {
+    return go(() =>
+      api.applyFill(
+        Object.fromEntries(
+          fields.filter((f) => f.type !== "file").map((f) => [f.key, f.value]),
+        ),
+        files,
+        submit,
+      ),
+    );
+  }
+  // It may have been sent, so Overview asks until there is an answer.
+  function askLater(job, data) {
+    const record = data.jobs.find((j) => j.id === job.id);
+    if (record?.status !== "Saved") return;
+    record.opened = day();
+    save();
+    render();
+  }
+  function stop(message, again, maybeSent) {
+    if (maybeSent) askLater(current.job, current.data);
+    view(
+      "Your turn in Chrome",
+      `<p>${esc(message)}</p>` +
+        (maybeSent ? btn("applyDone", "I submitted it", "check") : "") +
+        btn(
+          "simplify:jobs:" + current.job.id,
+          "Open in my everyday Chrome",
+          "external-link",
+          "link",
+        ),
+      again ? () => go(() => api.applyResume()) : undefined,
+      "Continue",
+    );
+  }
+  function finish(job, data) {
+    const record = data.jobs.find((j) => j.id === job.id);
+    if (record?.status === "Saved")
+      update(record, { status: "Applied", date: day() });
+    if (current?.job === job) dialog.close();
+    save();
+    render();
+    toast("Applied to " + job.company);
+  }
+  function manage() {
+    const data = getData(),
+      list = (data.answers ??= []);
+    modal(
+      "Saved answers",
+      (list.length
+        ? list
+            .map(
+              (a, i) =>
+                `<label class="answer"><span>${esc(a.question)}${a.company ? `<em class="from">${esc(a.company)} only</em>` : ""}</span>${/\n/.test(a.answer) || a.answer.length > 60 ? `<textarea name="a${i}">${esc(a.answer)}</textarea>` : `<input name="a${i}" value="${esc(a.answer)}">`}</label>`,
+            )
+            .join("") + "<p>Clear an answer to delete it.</p>"
+        : "<p>Answers you approve while applying are saved here.</p>") +
+        `<label class="tick"><input type="checkbox" name="auto" ${data.autoSubmit ? "checked" : ""}>Submit without asking when I have already approved every answer</label>`,
+      (v) => {
+        data.answers = list
+          .map((a, i) => ({ ...a, answer: v["a" + i].trim() }))
+          .filter((a) => a.answer);
+        data.autoSubmit = v.auto === "on";
+        dialog.close();
+        save();
+        render();
+      },
+    );
+  }
+  return {
+    begin,
+    manage,
+    done: () => finish(current.job, current.data),
+    fillOnly: () => accept(current.shown, false),
+    setup: async () => {
+      const r = await api.applySetup();
+      if (r.error) toast(r.error);
+    },
+  };
+}
