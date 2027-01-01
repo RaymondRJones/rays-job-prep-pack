@@ -674,6 +674,32 @@ ins {
   margin-top: 8px;
   overflow-wrap: anywhere;
 }
+.lucky .row {
+  gap: 16px;
+}
+.lucky .row > button {
+  flex: none;
+}
+.lucky .switch {
+  justify-self: start;
+}
+.aim {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 140px minmax(0, 1.4fr);
+  gap: 12px;
+}
+.chosen {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+.chosen b {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
 .job {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
@@ -741,6 +767,13 @@ dialog pre {
   .job > .quick {
     grid-column: 1 / -1;
     flex-wrap: wrap;
+  }
+  .lucky .row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .aim {
+    grid-template-columns: minmax(0, 1fr);
   }
   .go {
     flex-wrap: wrap;

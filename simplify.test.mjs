@@ -36,10 +36,10 @@ say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connecte
 const use=(name,input,out)=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 if(out!==undefined)say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
 const end=(v)=>say({type:"result",subtype:"success",is_error:false,result:"Here it is:\\n\`\`\`json\\n"+JSON.stringify(v)+"\\n\`\`\`"});
-if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(w.matches)}
+if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
 else if(input.includes("Job Tracker"))end(w.tracker);
 else if(input.includes("get_auto_apply_credits")){use("get_auto_apply_settings",{},"Tailor resume: on");end(w.ready)}
-else if(input.includes("auto_apply_to_job")){const id=input.match(/job ID "([^"]+)"/)[1],r=w.apply[id];
+else if(/^I confirmed/.test(input)){const id=input.match(/job ID "([^"]+)"/)[1],r=w.apply[id];
 if(r==="refused")return say({type:"result",is_error:true,result:"Daily limit reached"});
 use("auto_apply_to_job",{job_id:id});
 if(r==="crash")process.exit(1);
@@ -221,6 +221,65 @@ try {
   await p.getByText("0 Autopilot credits left").waitFor();
   assert.equal(await p.locator("dialog [name=resume]").count(), 0);
   await p.keyboard.press("Escape");
+
+  // One button picks a job that fits, and offers another before it applies.
+  set({
+    ready: { missing: [], credits: 5, resumes: [{ id: "r1", name: "Main" }] },
+    aimed: [
+      ["a1", "Backend Engineer", "Soylent", true, true],
+      ["a2", "Backend Engineer", "Tyrell", true, true],
+      ["a3", "Principal Architect", "Weyland", false, true],
+      ["a4", "Backend Engineer", "Cyberdyne", true, false],
+    ].map(([id, title, company, fits, autopilot], n) => ({
+      ...{ id, title, company, fits, autopilot, url: link("aim" + n) },
+      why: "Go and Postgres, 4 years",
+    })),
+    apply: {
+      a1: { submission: "s8", status: "SUBMITTED" },
+      a2: { submission: "s8", status: "SUBMITTED" },
+    },
+  });
+  await click("hub-aim:mine");
+  await p.locator("[name=aimTitle]").fill("");
+  await click("hub-lucky");
+  await p.getByText("Add the job title").waitFor();
+  await p.locator("[name=aimTitle]").fill("Backend Engineer");
+  await p.locator("[name=aimYears]").fill("5");
+  await p.locator("[name=aimStack]").fill("Go, Postgres");
+  await shot("aim");
+  const searches = () =>
+    calls().filter((c) => /^Call search_jobs/.test(c.input ?? "")).length;
+  const was = searches();
+  await click("hub-lucky");
+  const chosen = p.locator("dialog .chosen");
+  await chosen.waitFor();
+  assert.match(
+    calls().findLast((c) => /^Call search_jobs/.test(c.input ?? "")).input,
+    /"Backend Engineer", and ask for no more than 5 years.*"Go, Postgres"/,
+  );
+  await shot("picked");
+  assert.doesNotMatch(await p.locator("body").innerText(), /\$\{|undefined/);
+  // A near miss is not offered in the list either.
+  assert.equal(await p.locator(".job", { hasText: "Weyland" }).count(), 0);
+  const first = await chosen.innerText();
+  assert.match(first, /Soylent|Tyrell/);
+  await click("hub-another");
+  const other = first.includes("Soylent") ? "Tyrell" : "Soylent";
+  await chosen.getByText(other).waitFor();
+  // Nothing was sent or saved for the one that was passed over.
+  all = await jobs();
+  assert.ok(!at("Soylent") && !at("Tyrell"));
+  await p.locator("dialog .primary").click();
+  await p.getByText("1 application submitted").waitFor();
+  all = await jobs();
+  assert.equal(at(other).status, "Applied");
+  // Then the one that needs Chrome. A job that does not fit is never picked.
+  await click("hub-lucky");
+  await chosen.getByText("Cyberdyne").waitFor();
+  assert.match(await p.locator("dialog").innerText(), /opens in Chrome/);
+  await p.keyboard.press("Escape");
+  // All of that used one search.
+  assert.equal(searches(), was + 1);
 
   // The tracker adds what is new and leaves existing records alone.
   set({
