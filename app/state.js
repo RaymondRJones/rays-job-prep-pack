@@ -187,9 +187,10 @@ export async function replaceWorkspace(real) {
 export const draftName = (el) =>
   ({
     profile: "profile:" + el.name,
-    run: (el.name === "role" ? "role:" : "tool:") + agent,
+    run: ({ role: "role:", version: "version:" }[el.name] ?? "tool:") + agent,
     reply: "reply:" + session?.id,
     story: `story:${el.form?.dataset.id}:${el.name}`,
+    version: `resume:${el.form?.dataset.id}:${el.name}`,
     record: el.form?.dataset.draft + el.name,
   })[el.form?.id];
 export const dropDrafts = (prefix) => {

@@ -460,6 +460,11 @@ ${fits.map((row) => `| ${row.join(" | ")} |`).join("\n")}
   );
   return data;
 }
+// The resume version with this ID. Without one, the main resume is used.
+export const version = (data, id) =>
+  id ? data.resumes?.find((x) => x.id === id) : undefined;
+export const resumeFor = (data, job) =>
+  version(data, job?.resume)?.text ?? data.resume;
 export function prompt(index, text, job, data) {
   const web = webTools.includes(index);
   const context = {
@@ -470,7 +475,8 @@ export function prompt(index, text, job, data) {
       title: job.name,
       description: web ? "" : job.notes,
     },
-    resume: ![0, 5, 9].includes(index) && !web ? data.resume : undefined,
+    resume:
+      ![0, 5, 9].includes(index) && !web ? resumeFor(data, job) : undefined,
     input: text,
   };
   return [

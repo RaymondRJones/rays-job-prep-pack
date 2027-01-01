@@ -1,4 +1,6 @@
 // Approved application answers: what to reuse, what to suggest, what to leave alone.
+import { resumeFor } from "./data.js";
+
 const norm = (text) =>
   text
     .toLowerCase()
@@ -92,7 +94,7 @@ export function suggestPrompt(fields, answers, job, data) {
       content: JSON.stringify({
         target: data.target,
         job: { company: job.company, title: job.name, description: job.notes },
-        resume: data.resume,
+        resume: resumeFor(data, job),
         // Only ones the person allowed, and only when there is room to tell one.
         stories: fields.some((f) => f.type === "textarea")
           ? (data.stories ?? [])

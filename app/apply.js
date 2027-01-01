@@ -289,10 +289,7 @@ export function createApply(ui) {
         });
     }
     if (record) {
-      keepSent(record, {
-        answers: [...answers.values()],
-        resume: data.resume ?? "",
-      });
+      keepSent(record, data, { answers: [...answers.values()] });
       save();
     }
     const given = Object.fromEntries(

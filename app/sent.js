@@ -1,11 +1,16 @@
 // What was sent with an application: every answer, what was agreed to, the
 // sites Claude worked on and the resume saved at that time.
-import { day } from "./data.js";
+import { day, resumeFor, version } from "./data.js";
 import { applied } from "./records.js";
 
 // Kept before sending, so it is there even when nothing confirms it.
-export function keepSent(job, { answers, agreed = [], steps = [], resume }) {
-  job.sent = { at: day(), confirmed: false, answers, agreed, steps, resume };
+export function keepSent(job, data, { answers, agreed = [], steps = [] }) {
+  const used = version(data, job.resume);
+  job.sent = {
+    ...{ at: day(), confirmed: false, answers, agreed, steps },
+    resume: resumeFor(data, job) ?? "",
+    ...(used ? { version: used.name } : {}),
+  };
 }
 
 export function createSent(ui) {
@@ -17,12 +22,12 @@ export function createSent(ui) {
   function summary(x) {
     if (!x.sent || !applied(x)) return "";
     const n = x.sent.answers.length;
-    return `<p>${n} ${n === 1 ? "answer" : "answers"}${x.sent.resume ? " and the resume you had saved" : ""}.</p><p class="hint">${esc(note(x.sent))}</p>`;
+    return `<p>${n} ${n === 1 ? "answer" : "answers"}${x.sent.resume ? (x.sent.version ? ` and your resume version "${esc(x.sent.version)}"` : " and the resume you had saved") : ""}.</p><p class="hint">${esc(note(x.sent))}</p>`;
   }
   const names = (list) =>
     `<ul class="names">${list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   function open(x) {
-    const { answers, agreed, steps, resume } = x.sent;
+    const { answers, agreed, steps, resume, version } = x.sent;
     modal(
       "Sent to " + x.company,
       `<p>${esc(x.name)}. ${esc(note(x.sent))}</p>` +
@@ -32,7 +37,7 @@ export function createSent(ui) {
           ? `<details><summary>What Claude did (${steps.length})</summary>${names(steps)}</details>`
           : "") +
         (resume
-          ? `<details><summary>Your saved resume at the time</summary><p class="hint">The attached file comes from Simplify or the form, and can differ.</p><div class="notes">${esc(resume)}</div></details>`
+          ? `<details><summary>${version ? "Your resume version at the time: " + esc(version) : "Your saved resume at the time"}</summary><p class="hint">The attached file comes from Simplify or the form, and can differ.</p><div class="notes">${esc(resume)}</div></details>`
           : ""),
     );
   }

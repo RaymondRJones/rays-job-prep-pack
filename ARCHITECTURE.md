@@ -36,6 +36,7 @@ Everything else in `app` runs in the page.
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                                    |
 | `stories.js`                                                     | Stories, their scores and which questions they cover                                                                        |
 | `profile.js`, `documents.js`, `resume.js`, `viewer.js`           | Profile, and reading and showing resumes                                                                                    |
+| `resumes.js`                                                     | Resume versions, and which roles use them                                                                                   |
 | `settings.js`, `updates.js`, `report.js`                         | Local data, the new version notice and Report a problem                                                                     |
 | `palette.js`, `keyboard.js`, `reminders.js`                      | Search, shortcuts and desktop notifications                                                                                 |
 

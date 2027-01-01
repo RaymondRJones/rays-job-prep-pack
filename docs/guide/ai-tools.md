@@ -14,6 +14,12 @@ New sessions use the selected agent. Existing sessions keep theirs unless you re
 
 While an answer is being written you can already write your next message. **Send when done** sends it as soon as the answer is there. You can edit or remove it until then. If the answer fails, you stop it or the app closes, the message is not sent and waits in the reply box.
 
+## Resume versions
+
+Your resume in **Profile** is the main one. To keep a different version for some roles, choose **Versions** there, or **Make a version** on a role. A version starts as a copy, and its page shows what differs from your main resume. Choose which version a role uses on the version's page or when you edit the role. AI tools, drafted answers and the record of what was sent use that version. **Resume checker** can review any version, and accepted changes go into the one it reviewed. **Use as main resume** swaps a version in and keeps the old main resume as a version.
+
+Versions are text. RayJobPrep cannot change which file Simplify attaches to an application, so add a matching file there. Only the main resume keeps its original PDF.
+
 ## Company research
 
 Open a role and choose **Research**, or start from **AI tools**. Your agent searches the web and returns a cheat sheet to read in two minutes: what the company does, recent news, what the role may need, reasons to be interested, questions to ask and things to watch out for. It is saved with the role.

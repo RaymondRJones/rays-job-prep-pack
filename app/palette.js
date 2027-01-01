@@ -18,6 +18,7 @@ export function createPalette() {
     ["edit:people", "Add contact", "plus"],
     ["story:new", "Add story", "plus"],
     ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
+    ["nav:Resumes", "Go to Resume versions", "file-text"],
     ["nav:Response rates", "Go to Response rates", "chart-no-axes-column"],
     ...agents
       .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])

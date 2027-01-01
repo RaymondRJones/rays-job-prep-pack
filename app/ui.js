@@ -53,6 +53,7 @@ import { createRates } from "./rates.js";
 import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
+import { createResumes } from "./resumes.js";
 import { createRuns } from "./runs.js";
 import { createSent } from "./sent.js";
 import { createSettings } from "./settings.js";
@@ -283,6 +284,7 @@ createSuggestions({
   },
 });
 const stories = createStories({ configure, generate });
+const resumes = createResumes();
 const { markdown, conversation, enhance } = createConversation({
   configure,
   generate,
@@ -376,6 +378,7 @@ Object.assign(pages, {
   Profile: profile,
   "Response rates": rates.page,
   Stories: stories.page,
+  Resumes: resumes.page,
 });
 drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);

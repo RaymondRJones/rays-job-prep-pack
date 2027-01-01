@@ -2034,3 +2034,8 @@ output .act {
 .said.next .quick {
   margin-top: 8px;
 }
+#version-changes {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 24px;
+}
