@@ -72,15 +72,15 @@ Small next steps that also need no backend: run resume checks for several roles 
 
 ## Later, needs a backend or new access
 
-| Idea                              | What it needs                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------- |
-| Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary           |
-| Contact lookup                    | A contact data provider, with consent and cost questions                        |
-| Sending messages                  | Email sign-in and an approval step for each message                             |
-| Detecting replies                 | Mailbox access. Submissions through Claude are already confirmed from the page  |
-| Calendar and interview times      | Calendar sign-in, or an interview time field with file export                   |
-| Reminders while the app is closed | A start-with-Windows option, or a server                                        |
-| AI work while the app is closed   | A server with its own AI access, or a system service                            |
+| Idea                              | What it needs                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary          |
+| Contact lookup                    | A contact data provider, with consent and cost questions                       |
+| Sending messages                  | Email sign-in and an approval step for each message                            |
+| Detecting replies                 | Mailbox access. Submissions through Claude are already confirmed from the page |
+| Calendar and interview times      | Calendar sign-in, or an interview time field with file export                  |
+| Reminders while the app is closed | A start-with-Windows option, or a server                                       |
+| AI work while the app is closed   | A server with its own AI access, or a system service                           |
 
 ## Phone access, next steps
 

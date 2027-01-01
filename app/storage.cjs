@@ -28,6 +28,12 @@ function workspace(dir) {
   const checkpoint = path.join(dir, "before-restore.rjp");
   // The original PDF, kept apart so typing does not rewrite it every time.
   const resume = path.join(dir, "resume.rjp");
+  // What Chrome showed when an application was sent, one file for each role.
+  const shots = path.join(dir, "screenshots");
+  const shotsOf = (id) => {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid role.");
+    return path.join(shots, id + ".rjp");
+  };
   let kept = false;
   function read(name) {
     if (!fs.existsSync(name)) return null;
@@ -68,6 +74,37 @@ function workspace(dir) {
       if (!fs.existsSync(resume)) return null;
       const { id, name, data } = decode(fs.readFileSync(resume));
       return { id, name, bytes: new Uint8Array(Buffer.from(data, "base64")) };
+    },
+    saveShots(id, images) {
+      const file = shotsOf(id);
+      if (
+        !Array.isArray(images) ||
+        images.length > 16 ||
+        !images.every(
+          (x) =>
+            typeof x === "string" &&
+            x.length < 4000100 &&
+            /^data:image\/(png|jpeg|webp);base64,[\w+/]+=*$/.test(x),
+        )
+      )
+        throw Error("Invalid screenshots.");
+      fs.mkdirSync(shots, { recursive: true });
+      replace(file, protect(JSON.stringify(images)));
+    },
+    loadShots(id) {
+      const file = shotsOf(id);
+      return fs.existsSync(file) ? decode(fs.readFileSync(file)) : [];
+    },
+    // Roles can come back with Undo, so their screenshots go at the next start,
+    // and only when no copy of the workspace has the role.
+    tidyShots(...copies) {
+      if (!copies[0] || !fs.existsSync(shots)) return;
+      const kept = new Set(
+        copies.flatMap((x) => (x?.real?.jobs ?? []).map((job) => job.id)),
+      );
+      for (const name of fs.readdirSync(shots))
+        if (!kept.has(name.split(".")[0]))
+          fs.rmSync(path.join(shots, name), { force: true });
     },
     quarantine() {
       const name = "workspace-damaged-" + Date.now() + ".json";

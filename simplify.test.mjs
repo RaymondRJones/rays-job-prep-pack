@@ -16,7 +16,14 @@ const set = (v) =>
     world,
     JSON.stringify({ ...JSON.parse(fs.readFileSync(world, "utf8")), ...v }),
   );
-fs.writeFileSync(world, '{"link":"missing","apply":{}}');
+// A saved screenshot is not encrypted, so the app has to remove it.
+const folder = fs.mkdtempSync(
+  path.join(os.tmpdir(), "claude-chrome-screenshots-"),
+);
+const saved = path.join(folder, "screenshot-1.jpg");
+const pixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+fs.writeFileSync(world, JSON.stringify({ link: "missing", pixel, saved }));
 fs.writeFileSync(
   path.join(bin, "fake.cjs"),
   `const fs=require("fs");const args=process.argv.slice(2),a=args.join(" ");
@@ -41,8 +48,20 @@ note({chrome:args,input:text});
 const reply=(v)=>{n++;if(v==="limit"){say({type:"rate_limit_event",rate_limit_info:{status:"rejected",resetsAt:Math.floor(Date.now()/1000)+3600}});
 return say({type:"result",is_error:true,result:"You have hit your session limit"})}
 say({type:"result",is_error:false,result:JSON.stringify(v),modelUsage:{m:{inputTokens:900*n,cacheReadInputTokens:90*n,outputTokens:10*n,costUSD:n}}})};
+// Finds Chrome first. The real one can have it on several computers.
+const tool=(id,name,input,content)=>{say({type:"assistant",message:{content:[{type:"tool_use",id,name:"mcp__claude-in-chrome__"+name,input}]}});
+if(content)say({type:"user",message:{content:[{type:"tool_result",tool_use_id:id,content}]}})};
+const words=(text)=>({type:"text",text}),
+see=(data)=>({type:"image",source:{type:"base64",media_type:"image/png",data}});
+if(!n){const all=w.browsers??[{deviceId:"here",name:"Browser 1",osPlatform:"Windows",isLocal:true}];
+tool("b1","list_connected_browsers",{},[words(JSON.stringify(all)),words("Tab Context:")]);
+if(!w.skips)tool("b2","select_browser",{deviceId:all[0].deviceId},[words("Selected")])}
 if(text.includes('"url"'))say({type:"assistant",message:{content:[{type:"tool_use",name:"mcp__claude-in-chrome__navigate",input:{url:"https://jobs.example.com/x"}}]}});
 say({type:"assistant",message:{content:[{type:"tool_use",name:"mcp__claude-in-chrome__form_input",input:{}}]}});
+if(w.saved)fs.writeFileSync(w.saved,"x");
+tool("s1","computer",{action:"scroll"},[see(w.pixel)]);
+tool("s2","computer",{action:"screenshot"},[words("Done"),see(w.pixel),words("Screenshot saved to: "+(w.saved||"nowhere"))]);
+if(/approved submitting/.test(text)){tool("s3","computer",{action:"left_click"},[words("Clicked")]);tool("s4","computer",{action:"screenshot"},[see(w.pixel)])}
 if(/approved submitting/.test(text)){if(w.send==="crash")process.exit(1);reply(w.send)}
 else if(/finished that step/.test(text))reply(w.form);
 else{const v=JSON.parse(text);v.url?reply(w.form):reply(v.company==="Hooli"?{url:""}:{url:"https://jobs.example.com/"+v.company,description:"Run our platform",limits:["No visa sponsorship"]})}}})}
@@ -265,6 +284,32 @@ try {
   const text = await ask.innerText();
   assert.match(text, /No visa sponsorship/);
   assert.match(text, /Interview rules/);
+  // The form as it is in Chrome, without the same view twice.
+  assert.equal(await ask.locator(".shots img").count(), 1);
+  assert.ok(
+    await ask
+      .locator(".shots img")
+      .evaluate((img) => img.decode().then(() => img.naturalWidth === 1)),
+  );
+  // A long dialog must not squeeze out the form or what was agreed to.
+  for (const part of [".shots", ".names"])
+    assert.ok(
+      await ask
+        .locator(part)
+        .evaluate(
+          (el) =>
+            el.clientHeight > 12 &&
+            el.clientHeight >= Math.min(el.scrollHeight, 220),
+        ),
+      part,
+    );
+  assert.ok(!fs.existsSync(saved));
+  // The page behind it names the Chrome in use and shows the newest picture.
+  assert.match(
+    await p.locator("#assist-where").innerText(),
+    /Browser 1 \(Windows\)/,
+  );
+  assert.ok(await p.locator("#assist-shot").isVisible());
   await shot("review");
   // A missing answer has to be given before anything can be sent.
   await ask.locator(".primary").click();
@@ -306,6 +351,11 @@ try {
   assert.deepEqual(sent.agreed, ["Interview rules"]);
   assert.ok(sent.steps.includes("Opened jobs.example.com"));
   assert.ok(sent.steps.includes("Filling in the form"));
+  assert.ok(sent.steps.includes("Used Chrome: Browser 1 (Windows)"));
+  // The form right before Submit and the page after it, encrypted.
+  assert.equal(sent.shots, 2);
+  const shots = path.join(tmp, "screenshots", at("Globex").id + ".rjp");
+  assert.ok(!fs.readFileSync(shots).includes("base64"));
   // The follow-up is the same as after confirming one by hand.
   assert.equal(next, "Follow up");
   assert.ok(due > at("Globex").date);
@@ -340,6 +390,30 @@ try {
   await p.getByText("cannot reach Chrome on this computer").waitFor();
   assert.equal(await p.locator(".steps li").count(), 3);
   await shot("nochrome");
+  // Claude is told to use this computer's Chrome, and stopped if it does not.
+  const sends1 = chrome().length;
+  const there = {
+    ...{ deviceId: "pc", name: "Browser 2", osPlatform: "Windows" },
+    isLocal: false,
+  };
+  set({ form: ready, browsers: [there] });
+  await click("assist-again");
+  await p.getByText("another computer, Browser 2 (Windows)").waitFor();
+  assert.equal(await p.locator(".steps li").count(), 3);
+  assert.equal(chrome().length, sends1 + 1);
+  await shot("elsewhere");
+  // Also when it goes ahead without choosing, or both use the same system.
+  set({ skips: true });
+  await click("assist-again");
+  await p.getByText("another computer, Browser 2 (Windows)").waitFor();
+  const here = { deviceId: "here", name: "Browser 1", onThisComputer: true };
+  set({ skips: false, browsers: [{ ...there, isLocal: true }, here] });
+  await click("assist-again");
+  await p.getByText("another computer, Browser 2 (Windows)").waitFor();
+  set({ skips: true });
+  await click("assist-again");
+  await p.getByText("could not tell which Chrome").waitFor();
+  set({ skips: false, browsers: [here, there] });
   set({ form: { status: "signin" } });
   await click("assist-again");
 
@@ -631,6 +705,7 @@ try {
   await p.locator('#pane [data-do^="sent:"]').click();
   await ask.getByText("Sent to Globex").waitFor();
   assert.match(await ask.innerText(), /I moved 14 services/);
+  await ask.locator(".shots img").nth(1).waitFor();
   await shot("sent");
   await p.keyboard.press("Escape");
   // Each answer in one Chrome session counts once, not as a running total.
@@ -650,6 +725,12 @@ try {
     const { current } = await api.load();
     validateBackup({ config: current.config, real: current.real });
   });
+  // Pictures of a role nothing remembers go at the next start, others stay.
+  const orphan = path.join(tmp, "screenshots", crypto.randomUUID() + ".rjp");
+  fs.writeFileSync(orphan, "x");
+  await app.close();
+  await launch();
+  assert.ok(!fs.existsSync(orphan) && fs.existsSync(shots));
   assert.deepEqual(errors, []);
   console.log("Simplify tests passed", tmp);
 } catch (e) {
@@ -658,4 +739,5 @@ try {
   throw e;
 } finally {
   await app.close().catch(() => {});
+  fs.rmSync(folder, { recursive: true, force: true });
 }

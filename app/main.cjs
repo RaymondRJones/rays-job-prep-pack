@@ -204,7 +204,13 @@ else
       },
     );
 
-    ipcMain.handle("load", () => store.load());
+    let tidy = false;
+    ipcMain.handle("load", () => {
+      const loaded = store.load();
+      if (!tidy) store.tidyShots(loaded.current, loaded.previous);
+      tidy = true;
+      return loaded;
+    });
     ipcMain.handle("save", (_, data) => store.save(data));
     // The renderer cannot wait for a promise while closing the window.
     ipcMain.on("flush", (event, data) => {
@@ -234,6 +240,8 @@ else
     ipcMain.handle("beforeRestore", () => store.beforeRestore());
     ipcMain.handle("saveResume", (_, value) => store.saveResume(value));
     ipcMain.handle("loadResume", () => store.loadResume());
+    ipcMain.handle("saveShots", (_, id, images) => store.saveShots(id, images));
+    ipcMain.handle("loadShots", (_, id) => store.loadShots(id));
     ipcMain.handle("quarantine", () => store.quarantine());
     ipcMain.handle("restore", (_, bytes) => restore(bytes));
     ipcMain.handle("export", async (_, data, portable = false) => {
