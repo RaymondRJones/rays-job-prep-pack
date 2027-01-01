@@ -74,11 +74,11 @@ On Simplify's first data collection question, RayJobPrep chooses **Essentials on
 
 ## Use it from your phone
 
-Choose **Use from your phone** on the **Apply** page, then scan the code with your phone's camera. It opens a page in your browser, with no app or account to install. Type what you are looking for, tick jobs and choose **Review**. You see the jobs, resume and credits before anything is sent, and Simplify Autopilot submits only after you confirm. Jobs that Autopilot does not support still need you at the computer.
+Choose **Use from your phone** on the **Apply** page, then scan the code with your phone's camera. It opens a page in your browser, with no app or account to install. Confirm on the computer that both show the same number. Type what you are looking for, tick jobs and choose **Review**. You see the jobs, resume and credits before anything is sent, and Simplify Autopilot submits only after you confirm. Jobs that Autopilot does not support still need you at the computer.
 
 Your computer does the work, so keep it on with RayJobPrep open. While a phone is added, RayJobPrep stops the computer from going to sleep by itself. Closing a laptop's lid still does. If the connection drops while sending, nothing is sent again. Check **In progress** first.
 
-Anyone holding an unlocked, paired phone can apply to jobs as you. If you lose it, choose **Remove** in **Phone access**. A phone never gets your resume file, notes, contacts or backups. Messages are encrypted between the phone and your computer, and the relay that passes them on cannot read them. iPhones may forget the connection after a week without use. Scan a new code then.
+Anyone holding an unlocked, paired phone can apply to jobs as you. If you lose it, choose **Remove** in **Phone access**. That also stops applications it asked for that were not sent yet. A phone you have not used for 60 days is removed by itself. Phones are never sent your resume file, notes, contacts or backups. Messages are encrypted between the phone and your computer. The relay that passes them on has no key, but it also serves the phone page, so you rely on RayJobPrep to keep that page safe. iPhones may forget the connection after a week without use. Scan a new code then.
 
 ## Connect an AI agent
 

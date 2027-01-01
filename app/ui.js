@@ -141,6 +141,7 @@ const applying = createApply({
   render,
   getData: () => data,
   getConfig: () => state.config,
+  sending: (id) => hub.sending(id),
   update,
 });
 const hub = createHub({

@@ -270,9 +270,15 @@ else
             "rayjobprep-" + require("node:crypto").randomUUID() + "-",
           ),
         );
-        return await step(cwd, controller.signal).finally(() =>
-          fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
-        );
+        return await step(cwd, controller.signal).finally(() => {
+          try {
+            fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
+          } catch {
+            // A helper may still hold it. Losing the result would be worse: an
+            // application that was sent would look as if it was not. The next
+            // start clears this folder.
+          }
+        });
       } catch (e) {
         return { error: e.message };
       } finally {
@@ -321,7 +327,8 @@ else
     });
     powerMonitor.on("resume", phone.wake);
     app.on("before-quit", phone.close);
-    ipcMain.handle("phones", phone.state);
+    ipcMain.handle("phones", phone.start);
+    ipcMain.handle("phoneApprove", (_, number) => phone.approve(number));
     ipcMain.handle("phonePair", () =>
       phone.pair().catch((e) => ({ error: e.message })),
     );

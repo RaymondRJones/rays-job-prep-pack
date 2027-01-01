@@ -7,8 +7,10 @@ import {
   inOrder,
   keyFrom,
   newPair,
+  numberOf,
   pairOf,
   random,
+  VERSION,
 } from "./link.mjs";
 
 const $ = (s) => document.querySelector(s);
@@ -42,6 +44,8 @@ const forget = () => database("readwrite", (s) => s.delete("computer"));
 
 let saved = null,
   code = null,
+  // A code from a link nobody has agreed to yet. Nothing connects with it.
+  offered = null,
   socket = null,
   line = null,
   state = null,
@@ -61,13 +65,16 @@ function message(text) {
   $("#message").hidden = !text;
   if (text) scrollTo({ top: 0 });
 }
+// Lines are texts or elements.
 function intro(title, ...lines) {
   $("#app").hidden = true;
   $("footer").hidden = true;
   $("#intro").hidden = false;
   $("#intro").replaceChildren(
     el("h2", { textContent: title }),
-    ...lines.map((textContent) => el("p", { textContent })),
+    ...lines.map((x) =>
+      typeof x === "string" ? el("p", { textContent: x }) : x,
+    ),
   );
 }
 const welcome = () => {
@@ -149,7 +156,7 @@ async function receive(ws, { online, data }) {
     return draw();
   }
   if (online) return greet(ws);
-  if (data?.refused) return refused();
+  if (data?.refused) return refused(data.refused);
   if (!line) return;
   if (!line.channel) return agree(ws, data);
   const reply = await line.channel.open(data);
@@ -177,11 +184,12 @@ async function receive(ws, { online, data }) {
 const post = (ws, data) =>
   ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ data }));
 async function greet(ws) {
-  const nonce = encode(random());
-  line = { nonce };
-  if (!code) return post(ws, { device: saved.device, nonce });
-  line.mine = await newPair();
-  post(ws, { pair: await pairOf(code.text), key: line.mine.raw, nonce });
+  const mine = await newPair();
+  const hello = { v: VERSION, key: mine.raw, nonce: encode(random()) };
+  if (code) hello.pair = await pairOf(code.text);
+  else hello.device = saved.device;
+  line = { mine, hello };
+  post(ws, hello);
 }
 async function agree(ws, data) {
   const mine = line;
@@ -191,18 +199,38 @@ async function agree(ws, data) {
       await deviceKey(mine.mine, data.key, code.text, "phone"),
     );
     mine.found = { room: code.room, device: data.device, key };
+    status("Waiting for you");
+    intro(
+      "Approve this phone on your computer",
+      "RayJobPrep shows this number there. Choose The number matches.",
+      el("p", { className: "number", textContent: await numberOf(key) }),
+    );
   }
-  mine.channel = await channel(key, mine.nonce, data.nonce, "phone");
+  mine.channel = await channel(key, mine.mine, mine.hello, data, "phone");
   const order = inOrder(() => {});
   mine.out = (value) =>
     order(async () => post(ws, await mine.channel.seal(value)));
   mine.out({ type: "hello", name: phoneName() });
 }
-function refused() {
+function refused(why) {
   const pairing = !!code;
   const again = pairing && !!saved;
   unplug();
   code = null;
+  if (why === "elsewhere") {
+    status("Not connected");
+    return intro(
+      "Open in another tab",
+      "RayJobPrep is already open in newer tabs on this phone. Use one of those, or close them and open this page again.",
+    );
+  }
+  if (why === "version") {
+    status("Not connected");
+    return intro(
+      "Update RayJobPrep",
+      "The app on your computer and this page do not match. Install the newest version there, then open this page again.",
+    );
+  }
   if (again) {
     message("That code no longer works. Your earlier connection is still on.");
     return connect();
@@ -369,6 +397,7 @@ $("footer button").onclick = async () => {
 };
 function confirm(r) {
   const dialog = $("dialog");
+  dialog.oncancel = null;
   const one = r.jobs.length === 1;
   const resume = el("select", { id: "resume" });
   const main = r.resumes.find((x) => x.main) ?? r.resumes[0];
@@ -417,7 +446,10 @@ function confirm(r) {
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
-    send.disabled = true;
+    // It is on its way from here on, so closing must not look like stopping.
+    send.disabled = cancel.disabled = true;
+    send.textContent = "Sending…";
+    dialog.oncancel = (e) => e.preventDefault();
     const answer = await ask("submit", {
       offer: r.offer,
       resume: resume.value,
@@ -471,7 +503,7 @@ $("#forget").onclick = () => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (line?.ready) ask("state");
-  else if (!socket) {
+  else if (!socket && !offered) {
     wait = 1000;
     connect();
   }
@@ -480,7 +512,7 @@ document.addEventListener("visibilitychange", () => {
 async function start() {
   const found = location.hash.match(/^#([\w-]{43})\.([\w-]{43})$/);
   if (found) {
-    code = { room: found[1], text: found[2] };
+    offered = { room: found[1], text: found[2] };
     // Keeps the code out of the history and out of shared links.
     history.replaceState(null, "", "/");
   }
@@ -492,9 +524,36 @@ async function start() {
       "Turn off private browsing, then scan the code again.",
     );
   }
-  if (!code && !saved) return welcome();
+  if (offered) return offer();
+  if (!saved) return welcome();
   intro("Connecting to your computer…");
   connect();
+}
+// A link alone must not connect anything, since anyone can send one.
+function offer() {
+  status("Not connected");
+  const go = el("button", { className: "primary", textContent: "Connect" });
+  const stay = el("button", {
+    type: "button",
+    textContent: saved ? "Keep my current connection" : "Cancel",
+  });
+  const choose = (next) => () => {
+    next();
+    offered = null;
+    if (!code && !saved) return welcome();
+    intro("Connecting to your computer…");
+    connect();
+  };
+  go.onclick = choose(() => (code = offered));
+  stay.onclick = choose(() => {});
+  intro(
+    "Connect this phone?",
+    "Continue only if you just scanned the code on your own computer. If someone sent you this link, choose " +
+      stay.textContent +
+      ".",
+    saved ? "This replaces the computer this phone is connected to now." : "",
+    el("div", { className: "buttons" }, stay, go),
+  );
 }
 addEventListener("hashchange", () => location.reload());
 start();

@@ -34,8 +34,7 @@ export async function newPair() {
   const raw = encode(await subtle.exportKey("raw", pair.publicKey));
   return { secret: pair.privateKey, raw };
 }
-// The code from the QR is mixed in, so nobody in between can take part.
-export async function deviceKey(mine, theirs, code, side) {
+async function agreed(mine, theirs) {
   const other = await subtle.importKey(
     "raw",
     decode(theirs, 65),
@@ -43,11 +42,10 @@ export async function deviceKey(mine, theirs, code, side) {
     false,
     [],
   );
-  const shared = await subtle.deriveBits(
-    { name: "ECDH", public: other },
-    mine.secret,
-    256,
-  );
+  return subtle.deriveBits({ name: "ECDH", public: other }, mine.secret, 256);
+}
+// The code from the QR is mixed in, so nobody in between can take part.
+export async function deviceKey(mine, theirs, code, side) {
   const both = side === "phone" ? [mine.raw, theirs] : [theirs, mine.raw];
   const derived = await subtle.deriveBits(
     {
@@ -56,26 +54,45 @@ export async function deviceKey(mine, theirs, code, side) {
       salt: decode(code, 32),
       info: bytes("rayjobprep device " + both.join(" ")),
     },
-    await keyFrom(shared),
+    await keyFrom(await agreed(mine, theirs)),
     256,
   );
   return new Uint8Array(derived);
 }
+// A short number both screens show, so a person can tell it is their phone.
+export async function numberOf(key) {
+  const check = await subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(32),
+      info: bytes("rayjobprep number"),
+    },
+    key,
+    32,
+  );
+  const n = new DataView(check).getUint32(0) % 1000000;
+  return String(n).padStart(6, "0").replace(/^.../, "$& ");
+}
 
-// Every connection gets new keys, one for each direction. Messages are
-// numbered, so a repeated, missing or reordered one cannot be opened.
-export async function channel(key, phoneNonce, computerNonce, side) {
-  const salt = new Uint8Array([
-    ...decode(phoneNonce, 32),
-    ...decode(computerNonce, 32),
-  ]);
+// Goes up when the messages change. A computer refuses versions it does not
+// know, and the phone then asks for an update.
+export const VERSION = 1;
+// Every connection gets new keys, one for each direction, from the device key
+// and a fresh exchange. Someone who gets the device key later still cannot
+// read old messages. Messages are numbered, so a repeated, missing or
+// reordered one cannot be opened.
+export async function channel(key, mine, hello, reply, side) {
+  for (const nonce of [hello.nonce, reply.nonce]) decode(nonce, 32);
+  const salt = await agreed(mine, side === "phone" ? reply.key : hello.key);
+  const about = [VERSION, hello.key, hello.nonce, reply.key, reply.nonce];
   const derive = (to, use) =>
     subtle.deriveKey(
       {
         name: "HKDF",
         hash: "SHA-256",
         salt,
-        info: bytes("rayjobprep to " + to),
+        info: bytes("rayjobprep to " + to + " " + about.join(" ")),
       },
       key,
       { name: "AES-GCM", length: 256 },

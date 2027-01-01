@@ -30,16 +30,18 @@ export function createPhone(ui) {
   function body() {
     const { pairing, devices, online } = now;
     const waiting = pairing && pairing.until > Date.now();
+    if (waiting && pairing.asking)
+      return `<h3>Is this your phone?</h3><p>“${esc(pairing.asking.name)}” wants to connect. It will be able to apply to jobs as you. Connect it only if it shows this number:</p><p class="number">${esc(pairing.asking.number)}</p><div class="quick">${btn("phoneApprove", "The number matches", "check", "primary")}${btn("phoneCancel", "Not my phone")}</div>`;
     return (
       `<p>Find jobs and approve Autopilot applications from your phone while this computer does the work. Nothing is submitted until you confirm it on the phone.</p>` +
       (waiting
-        ? `<div class="pair">${qr(pairing.link)}<div><h3>Scan this with your phone’s camera</h3><p>It opens a page in your browser. The code works once, for 10 minutes. Anyone who scans it can apply to jobs as you, so don’t share it.</p><p role="status">${online ? "Waiting for your phone…" : "Connecting…"}</p>${btn("phoneCopy", "Copy link instead", "copy")}${btn("phoneCancel", "Cancel", "", "link")}</div></div>`
+        ? `<div class="pair">${qr(pairing.link)}<div><h3>Scan this with your phone’s camera</h3><p>It opens a page in your browser. You then confirm here that it is your phone. The code works once, for 10 minutes, while this window is open.</p><p role="status">${online ? "Waiting for your phone…" : "Connecting…"}</p>${btn("phoneCopy", "Copy link instead", "copy")}${btn("phoneCancel", "Cancel", "", "link")}</div></div>`
         : `<div class="quick">${btn("phoneAdd", devices.length ? "Add another phone" : "Add a phone", "smartphone", "primary")}</div>`) +
       devices.map(device).join("") +
       (devices.length && !online && !waiting
         ? '<div class="notice warn">Not connected right now. Check your internet connection. RayJobPrep keeps trying.</div>'
         : "") +
-      `<p class="hint">RayJobPrep has to stay open. While a phone is added, it keeps this computer from going to sleep by itself. Messages pass through RayJobPrep’s relay, encrypted so that it cannot read them.</p>`
+      `<p class="hint">RayJobPrep has to stay open. While a phone is added, it keeps this computer from going to sleep by itself. Messages pass through RayJobPrep’s relay, encrypted between your phone and this computer.</p>`
     );
   }
   const shown = () => ui.dialog.open && ui.dialog.querySelector("#phone");
@@ -50,7 +52,16 @@ export function createPhone(ui) {
     if (shown()) shown().innerHTML = body();
   }
 
-  const current = () => ({ type: "state", state: hub.state() });
+  // One message has a size limit, so a very long list loses its end.
+  function current() {
+    const state = hub.state();
+    const size = () => new TextEncoder().encode(JSON.stringify(state)).length;
+    while (state.jobs?.length && size() > 120000)
+      state.jobs.length = Math.floor(state.jobs.length / 2);
+    while (state.going?.length && size() > 120000)
+      state.going.length = Math.floor(state.going.length / 2);
+    return { type: "state", state };
+  }
   // Called after every change on the Apply page, so wait for it to settle.
   function changed() {
     if (soon || !now.devices.some((x) => x.connected)) return;
@@ -123,7 +134,16 @@ export function createPhone(ui) {
         draw();
       },
       phoneCancel: () => api.phoneUnpair(),
-      phoneRemove: (id) => api.phoneRemove(id),
+      async phoneApprove() {
+        const number = now.pairing?.asking?.number;
+        if (!(await api.phoneApprove(number)))
+          ui.problem("That phone is no longer waiting. Scan the code again.");
+      },
+      phoneRemove(id) {
+        // Also stops what it already asked for but was not sent yet.
+        hub.halt(id);
+        api.phoneRemove(id);
+      },
       async phoneCopy() {
         await navigator.clipboard.writeText(now.pairing.link);
         ui.notify("Link copied. Open it on your phone only.");
@@ -135,7 +155,10 @@ export function createPhone(ui) {
         draw();
       });
       api.onPhone("phoneAsk", answer);
-      api.onPhone("phoneAdded", (added) => ui.notify(added + " was added"));
+      // A code nobody is looking at should not keep working.
+      ui.dialog.addEventListener("close", () => {
+        if (!ui.dialog.open && now.pairing) api.phoneUnpair();
+      });
       now = await api.phones();
       if (now.available && ui.page() === "Apply") ui.render();
       // The code disappears when it stops working.

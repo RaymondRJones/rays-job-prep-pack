@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld("api", {
   onProgress: (show) =>
     ipcRenderer.on("progress", (_, id, progress) => show(id, progress)),
   onPhone: (name, run) => {
-    if (!["phones", "phoneAsk", "phoneAdded"].includes(name)) return;
+    if (!["phones", "phoneAsk"].includes(name)) return;
     ipcRenderer.on(name, (_, value) => run(value));
   },
   ...Object.fromEntries(
@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("api", {
       "simplify",
       "phones",
       "phonePair",
+      "phoneApprove",
       "phoneUnpair",
       "phoneRemove",
       "phoneSend",

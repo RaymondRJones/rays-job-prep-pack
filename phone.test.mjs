@@ -56,14 +56,17 @@ const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
 if(a==="auth status")say({loggedIn:true});
 else if(a==="mcp get simplify")say("Status: Connected\\nURL: https://mcp.simplify.jobs/mcp");
 else{const input=fs.readFileSync(0,"utf8");fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(input)+"\\n");
-const use=(name,out)=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input:{}}]}});
+const use=(name,out,input={})=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
 const end=(v)=>say({type:"result",is_error:false,result:JSON.stringify(v)});
 say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connected"}]});
-if(input.includes("search_jobs"))end(input.includes("request from me")?w.typed:w.matches);
+if(input.includes("search_jobs")){const found=input.includes("request from me")?w.typed:w.matches;
+use("search_jobs",JSON.stringify({items:w.real??found.map((x)=>({...x,auto_apply_enabled:x.autopilot}))}));end(found)}
 else if(input.includes("get_auto_apply_credits")){use("get_auto_apply_settings","Tailor resume: on");end(w.ready)}
-else if(/^I confirmed/.test(input)){use("auto_apply_to_job","ok");end(w.apply[input.match(/job ID "([^"]+)"/)[1]])}
-else if(input.includes("get_application_status"))end(w.status)}`,
+else if(/^I confirmed/.test(input)){const id=input.match(/job ID "([^"]+)"/)[1],{slow,hold,other,said,...r}=w.apply[id];
+if(hold)require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},9000)"],{detached:true,stdio:"ignore"}).unref();
+setTimeout(()=>{use("auto_apply_to_job",said??JSON.stringify(r),{req:{posting_id:other??id}});end(r)},slow??0)}
+else if(input.includes("get_application_status")){use("get_application_status",JSON.stringify(w.status));end(w.status)}}`,
 );
 const windows = process.platform === "win32";
 const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;
@@ -120,6 +123,8 @@ const jobs = () =>
   p.evaluate(() => api.load().then((v) => v.current.real.jobs));
 const shot = (page, name) =>
   page.screenshot({ path: path.join(tmp, name + ".png") });
+const busy = () =>
+  p.evaluate(() => !!document.querySelector(".review .spin, .pending .spin"));
 const until = async (check, what) => {
   for (let i = 0; i < 150; i++) {
     if (await check()) return;
@@ -153,22 +158,28 @@ async function raw(base, room, first) {
   send(first);
   return { send, next, close: () => ws.close(), closed: () => closed };
 }
-async function join(base, link) {
+async function join(base, link, approve = true) {
   const [room, code] = new URL(link).hash.slice(1).split(".");
-  const mine = await c.newPair(),
-    nonce = c.encode(c.random());
-  const hello = { pair: await c.pairOf(code), key: mine.raw, nonce };
+  const mine = await c.newPair();
+  const hello = { v: 1, key: mine.raw, nonce: c.encode(c.random()) };
+  hello.pair = await c.pairOf(code);
   const line = await raw(base, room, hello);
   const { data } = await line.next();
   if (data.refused) return { refused: true };
   const key = await c.keyFrom(await c.deviceKey(mine, data.key, code, "phone"));
-  const sealed = await c.channel(key, nonce, data.nonce, "phone");
+  const sealed = await c.channel(key, mine, hello, data, "phone");
   const say = async (v) => {
     const text = await sealed.seal(v);
     line.send(text);
     return text;
   };
   await say({ type: "hello", name: "Second phone" });
+  const number = await c.numberOf(key);
+  if (!approve) return { ...line, say, number };
+  await until(
+    () => p.evaluate((n) => api.phoneApprove(n), number),
+    "the computer to ask",
+  );
   assert.equal((await sealed.open((await line.next()).data)).type, "welcome");
   let n = 0;
   return {
@@ -234,6 +245,19 @@ try {
       ws.on(side, (f) => frames.push(String(f.payload)));
   });
   const response = await phone.goto(link);
+  // A link alone connects nothing. Both people have to say yes.
+  await phone.getByText("Connect this phone?").waitFor();
+  assert.equal(frames.length, 0);
+  await shot(phone, "phone-ask");
+  await phone.getByText("Connect", { exact: true }).click();
+  await p.getByText("Is this your phone?").waitFor();
+  const shown = await phone.locator(".number").innerText();
+  assert.match(shown, /^\d{3} \d{3}$/);
+  assert.equal(await p.locator("#phone .number").innerText(), shown);
+  assert.equal((await p.evaluate(() => api.phones())).devices.length, 0);
+  await shot(p, "approve");
+  await shot(phone, "phone-approve");
+  await click("phoneApprove");
   assert.match(
     response.headers()["content-security-policy"] ?? "",
     /default-src 'none'/,
@@ -291,11 +315,15 @@ try {
   // A code works once, and knowing the room is not enough to get in.
   assert.ok((await join(base, link)).refused);
   const nonce = c.encode(c.random());
-  const stranger = await raw(base, room, { device: "someone", nonce });
+  const { raw: fresh } = await c.newPair();
+  const first = { v: 1, nonce, key: fresh };
+  const stranger = await raw(base, room, { ...first, device: "someone" });
   assert.ok((await stranger.next()).data.refused);
   assert.equal(await stranger.next(), null);
   const { devices } = await p.evaluate(() => api.phones());
-  const copycat = await raw(base, room, { device: devices[0].id, nonce });
+  const old = await raw(base, room, { ...first, v: 0 });
+  assert.equal((await old.next()).data.refused, "version");
+  const copycat = await raw(base, room, { ...first, device: devices[0].id });
   await copycat.next();
   copycat.send(c.encode(c.random(80)));
   assert.equal(await copycat.next(), null);
@@ -311,6 +339,52 @@ try {
     headers: { Upgrade: "websocket", Origin: "https://evil.example" },
   });
   assert.equal(other.status, 403);
+
+  // Strangers who know the room cannot crowd out the computer or a phone.
+  const url = base.replace("http", "ws") + "room/" + room;
+  const crowd = [];
+  for (let i = 0; i < 30; i++) {
+    const ws = new WebSocket(url + (i % 2 ? "?as=phone" : ""));
+    await new Promise((done) => (ws.onopen = ws.onerror = done));
+    crowd.push(ws);
+  }
+  await phone.reload();
+  await phone.getByText("Connected", { exact: true }).waitFor();
+  assert.ok((await p.evaluate(() => api.phones())).online);
+  for (const ws of crowd) ws.close();
+  // A stranger gets only a few messages in total, however slowly.
+  const slow = new WebSocket(url + "?as=phone");
+  await new Promise((done) => (slow.onopen = done));
+  const over = new Promise((done) => (slow.onclose = done));
+  for (let i = 0; i < 8 && slow.readyState === 1; i++) {
+    slow.send('{"data":null}');
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  await over;
+  // Nor can they flood it.
+  const flood = new WebSocket(url + "?as=phone");
+  await new Promise((done) => (flood.onopen = done));
+  const ended = new Promise((done) => (flood.onclose = (e) => done(e.code)));
+  for (let i = 0; i < 500; i++) flood.send('{"data":"x"}');
+  assert.ok([1008, 4000].includes(await ended));
+
+  // A code is void once its window closes or the person says no.
+  await click("phone");
+  await click("phoneAdd");
+  await p.locator(".qr").waitFor();
+  const unseen = (await p.evaluate(() => api.phones())).pairing.link;
+  const photo = await join(base, unseen, false);
+  await p.getByText("Is this your phone?").waitFor();
+  // Someone who was not approved gets nothing, and a guess does not help.
+  assert.equal(await p.evaluate(() => api.phoneApprove("000 00x")), false);
+  await photo.say({ type: "state", id: "a" });
+  await until(photo.closed, "the phone without a yes to be refused");
+  await p.keyboard.press("Escape");
+  await until(
+    async () => !(await p.evaluate(() => api.phones())).pairing,
+    "the code to end",
+  );
+  assert.ok((await join(base, unseen)).refused);
 
   // A second phone, trying to apply twice and to use the first one's offer.
   set({
@@ -354,6 +428,154 @@ try {
   await three.say({ type: "export", id: "x" });
   await until(three.closed, "the unknown request to be refused");
 
+  // What the AI says about a job does not count, only what Simplify returned.
+  set({
+    ready: { missing: [], credits: 9, resumes: [{ id: "r2", name: "Main" }] },
+    matches: [
+      job("m1", "Dream Job", "Famous"),
+      job("m9", "Made up", "Nowhere"),
+      job("m2", "Welder", "Acme"),
+      job("m3", "Baker", "Bread"),
+      job("m4", "Pilot", "Wings"),
+      job("m5", "Painter", "Walls"),
+      job("m5", "Painter", "Walls again"),
+      job("m6", "Tailor", "Threads"),
+      job("m8", "Clerk", "Paper"),
+    ],
+    real: [
+      ["m1", "Night Shift", "Obscure"],
+      ["m2", "Welder", "Acme"],
+      ["m3", "Baker", "Bread"],
+      ["m4", "Pilot", "Wings"],
+      ["m5", "Painter", "Walls"],
+      ["m6", "Tailor", "Threads"],
+      ["m8", "Clerk", "Paper"],
+    ].map(([id, title, company]) => ({
+      ...{ id, title, company, auto_apply_enabled: true },
+      url: "https://jobs.example.com/" + id,
+    })),
+    apply: {
+      m2: { submission: "s5", status: "SUBMITTED", slow: 2500 },
+      m3: { submission: "s6", status: "SUBMITTED" },
+      m4: { submission: "s7", status: "SUBMITTED", hold: true },
+      m5: { submission: "s8", status: "SUBMITTED", other: "m1" },
+      m6: { submission: "s9", status: "SUBMITTED", said: "not submitted" },
+      m8: {
+        ...{ submission: "s0", status: "FAILED" },
+        said: '{"status":"queued","submitted_at":null}',
+      },
+    },
+  });
+  const four = await join(base, await pair());
+  await four.ask("find", { request: "" });
+  await four.ask("state");
+  const offered = four.state.jobs;
+  const named = (name) => offered.find((x) => x.company === name);
+  assert.ok(named("Obscure") && !named("Famous"));
+  assert.equal(named("Nowhere").auto, false);
+  assert.equal(offered.filter((x) => /Walls/.test(x.company)).length, 1);
+
+  // A window left open on the computer cannot send what a phone sent.
+  await p
+    .locator(".job", { hasText: "Bread" })
+    .getByText("Apply", { exact: true })
+    .click();
+  await p.getByText("it can’t be undone").waitFor();
+  const send = async (...names) => {
+    const keys = names.map((name) => named(name).key);
+    const { offer, error } = await four.ask("prepare", { keys });
+    assert.ok(offer, error);
+    return four.ask("submit", { offer, resume: "r2" });
+  };
+  const count = sent().length;
+  assert.equal((await send("Bread")).sent, 1);
+  await until(
+    async () => (await at("Bread"))?.status === "Applied",
+    "the phone's application",
+  );
+  await p.locator("dialog .primary").click();
+  await p.getByText("The list has changed").waitFor();
+  assert.equal(sent().length, count + 1);
+  assert.equal((await jobs()).filter((x) => x.company === "Bread").length, 1);
+
+  // Simplify's result has to agree, and so does the job it was for.
+  await send("Threads");
+  await until(async () => (await at("Threads"))?.run === "s9", "the result");
+  assert.equal((await at("Threads")).status, "Saved");
+  await send("Paper");
+  await until(async () => (await at("Paper"))?.run === "s0", "the real status");
+  await until(async () => !(await busy()), "that one to finish");
+  // Applying in Chrome to one that Autopilot already has needs a second yes.
+  await p.evaluate(
+    (id) => {
+      const b = document.createElement("button");
+      b.dataset.do = "apply:jobs:" + id;
+      document.body.append(b);
+      b.click();
+      b.remove();
+    },
+    (await at("Paper")).id,
+  );
+  await p.getByText("could send it twice").waitFor();
+  await p.keyboard.press("Escape");
+  await send("Walls");
+  await p.getByText("may have applied to a different job").waitFor();
+  assert.equal((await at("Walls")).run, "pending");
+  // A folder that cannot be cleaned up does not hide that it was sent.
+  await until(async () => !(await busy()), "the last one to finish");
+  await send("Wings");
+  await until(
+    async () => (await at("Wings"))?.status === "Applied",
+    "the application with a stuck folder",
+  );
+
+  // Removing a phone stops what it asked for but was not sent yet.
+  set({
+    matches: [job("m2", "Welder", "Acme"), job("m7", "Miner", "Deep")],
+    real: undefined,
+    apply: {
+      m2: { submission: "s5", status: "SUBMITTED", slow: 2500 },
+      m7: { submission: "s10", status: "SUBMITTED" },
+    },
+  });
+  await four.ask("find", { request: "" });
+  await four.ask("state");
+  const last = ["Acme", "Deep"].map(
+    (name) => four.state.jobs.find((x) => x.company === name).key,
+  );
+  const both = await four.ask("prepare", { keys: last });
+  const was = sent().length;
+  await four.ask("submit", { offer: both.offer, resume: "r2" });
+  await until(() => sent().length === was + 1, "the first of two");
+  await click("phone");
+  await shot(p, "manage");
+  await click("phoneRemove:" + four.device);
+  await until(four.closed, "the removed phone to be cut off");
+  await until(
+    async () => (await at("Acme"))?.status === "Applied",
+    "the one that was already on its way",
+  );
+  await until(async () => !(await busy()), "the rest to stop");
+  assert.equal(sent().length, was + 1);
+  assert.equal((await at("Deep")).run, "");
+  await p.keyboard.press("Escape");
+
+  // A link from someone else does not replace the connection without a yes.
+  const trap = base + "#" + c.encode(c.random()) + "." + c.encode(c.random());
+  await phone.goto("about:blank");
+  await phone.goto(trap);
+  await phone.getByText("This replaces the computer").waitFor();
+  await shot(phone, "phone-trap");
+  // Leaving the page and coming back is not a yes either.
+  const opened = frames.length;
+  await phone.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await phone.waitForTimeout(500);
+  assert.equal(frames.length, opened);
+  await phone.getByText("Keep my current connection", { exact: true }).click();
+  await phone.getByText("Connected", { exact: true }).waitFor();
+
   // The phone notices a closed app and comes back by itself.
   await app.close();
   await phone.getByText("Computer offline").waitFor();
@@ -361,7 +583,7 @@ try {
   await launch(base);
   await phone.getByText("Connected", { exact: true }).waitFor();
   await phone.reload();
-  await phone.getByText("Wayne").waitFor();
+  await phone.getByText("Deep").waitFor();
   assert.equal(
     await phone.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,

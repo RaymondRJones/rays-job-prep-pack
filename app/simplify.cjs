@@ -8,7 +8,21 @@ const { find, run, lines } = require("./agents.cjs");
 const server = "https://mcp.simplify.jobs/mcp";
 const tool = (name) => "mcp__simplify__" + name;
 // The CLI refuses every tool that is not listed, so reading cannot apply.
-const reading = ["search_*", "get_*", "list_*"].map(tool);
+// Each step gets only what it needs, so a request or a job posting cannot
+// make a search bring back the profile or a resume.
+const searching = [
+  "search_jobs",
+  "get_job",
+  "get_my_matches",
+  "get_preferences",
+].map(tool);
+const tracking = ["get_tracker", "list_trackers", "get_job"].map(tool);
+const checking = [
+  "get_auto_apply_requirements",
+  "get_auto_apply_credits",
+  "list_resumes",
+  "get_auto_apply_settings",
+].map(tool);
 const applying = ["auto_apply_to_job", "get_application_status"].map(tool);
 
 const data =
@@ -30,17 +44,17 @@ const wanted = ({ request, title, years, stack }) =>
     .join(", ") + ". Use get tools to read the details when needed";
 const steps = {
   matches: {
-    tools: reading,
+    tools: searching,
     ask: ({ count, aim }) =>
       `Call search_jobs with exclude_applied set to true to find up to ${count} jobs that best match ${aim ? wanted(aim) : "my Simplify preferences"}. Then reply with a JSON array, best match first: [{"id":"Simplify job ID","title":"","company":"","location":"","pay":"","url":"full link to the posting","posted":"","why":"one short sentence on why it fits","fits":true or false,"autopilot":true or false}].${aim ? ' "fits" is true only when the job details support every part of what I asked for. If the details do not state the years, leave "fits" true and say so in "why".' : ' "fits" is true for every job.'} "autopilot" is true only when the result says Autopilot supports the job.`,
   },
   tracker: {
-    tools: reading,
+    tools: tracking,
     ask: () =>
       'Read every job in my Simplify Job Tracker. Reply with a JSON array: [{"id":"Simplify job ID","title":"","company":"","location":"","pay":"","url":"full link to the posting","date":"YYYY-MM-DD, when I applied, or when I saved it","status":"one of Saved, Applied, Screening, Interview, Offer, Rejected, Withdrawn"}].',
   },
   ready: {
-    tools: reading,
+    tools: checking,
     ask: () =>
       'Check whether I can apply with Autopilot. Call get_auto_apply_requirements, get_auto_apply_credits, list_resumes and get_auto_apply_settings. Reply with JSON: {"missing":["each profile detail I still have to add"],"credits":number of credits left or null,"resumes":[{"id":"","name":"","main":true or false}]}.',
   },
@@ -85,9 +99,50 @@ const job = (x) => ({
   pay: text(x?.pay),
   channel: web(x?.url),
 });
+// Every job in Simplify's own results, by ID.
+function facts(results) {
+  const found = new Map();
+  const walk = (v) => {
+    if (!v || typeof v !== "object") return;
+    if (id(v.id) && text(v.title) && text(v.company)) found.set(v.id, v);
+    for (const x of Object.values(v)) walk(x);
+  };
+  for (const text of results) walk(json(text));
+  return found;
+}
+// The AI picks jobs, but what gets confirmed is what Simplify says each ID is.
+// Autopilot never gets an ID that Simplify did not return.
+function checked(r, known) {
+  return list(r).map((x) => {
+    const real = known.get(id(x?.id));
+    return real
+      ? {
+          ...x,
+          title: real.title,
+          company: real.company,
+          url: real.url ?? x.url,
+          autopilot: x.autopilot === true && real.auto_apply_enabled !== false,
+        }
+      : { ...x, autopilot: false };
+  });
+}
+// The status in one of Simplify's results, or UNCLEAR.
+function statusIn(result) {
+  const look = (v) => {
+    if (!v || typeof v !== "object") return "";
+    for (const name of ["status", "state", "submission_state"])
+      if (/^[a-z][a-z_ ]{2,40}$/i.test(v[name])) return v[name];
+    for (const x of Object.values(v)) {
+      const found = look(x);
+      if (found) return found;
+    }
+    return "";
+  };
+  return look(json(result)).toUpperCase().replaceAll(" ", "_") || "UNCLEAR";
+}
 const shape = {
-  matches: (r) =>
-    list(r)
+  matches: (r, results, known) =>
+    checked(r, known)
       .map((x) => ({
         ...job(x),
         posted: text(x?.posted),
@@ -119,10 +174,13 @@ const shape = {
     // Straight from Simplify, so the AI cannot reword what gets confirmed.
     settings: results.get_auto_apply_settings ?? "",
   }),
-  apply: (r) => ({
+  apply: (r, results) => ({
     submission: id(r?.submission),
     url: web(r?.url),
-    status: text(r?.status).toUpperCase(),
+    // Whether it was sent comes from Simplify's own result, never from the AI.
+    status: statusIn(
+      results.get_application_status ?? results.auto_apply_to_job,
+    ),
     reason: text(r?.reason),
   }),
 };
@@ -193,25 +251,47 @@ async function ask(step, input, config, cwd, signal) {
     ],
     { input: ask(input), cwd, signal, timeout: 600000 },
   ).catch((e) => ({ out: "", err: "", stopped: e.message }));
+  try {
+    return understand(step, input, result);
+  } catch {
+    // Claude ran, so never report this as not sent.
+    return {
+      error: "Simplify's answer could not be read.",
+      sent: step === "apply",
+    };
+  }
+}
+function understand(step, input, result) {
   const events = lines(result.out);
   const parts = events.flatMap((e) =>
     Array.isArray(e.message?.content) ? e.message.content : [],
   );
   // What really happened, whatever the reply says.
   const calls = parts.filter((p) => p.type === "tool_use");
-  const results = {};
-  for (const p of parts.filter((p) => p.type === "tool_result" && !p.is_error))
+  const results = {},
+    whole = [];
+  for (const p of parts.filter(
+    (p) => p.type === "tool_result" && !p.is_error,
+  )) {
+    const said = Array.isArray(p.content)
+      ? p.content.map((c) => c?.text ?? "").join("\n")
+      : String(p.content ?? "");
+    whole.push(said);
     results[
       calls.find((c) => c.id === p.tool_use_id)?.name.replace(tool(""), "")
-    ] = (
-      Array.isArray(p.content)
-        ? p.content.map((c) => c.text ?? "").join("\n")
-        : String(p.content ?? "")
-    ).slice(0, 20000);
-  const sent =
-    step === "apply" &&
-    (!!result.stopped || calls.some((c) => c.name === applying[0]));
+    ] = said.slice(0, 20000);
+  }
+  const applied = calls.filter((c) => c.name === applying[0]);
+  const sent = step === "apply" && (!!result.stopped || applied.length > 0);
   const fail = (message) => ({ error: message, sent });
+  if (applied.some((c) => !JSON.stringify(c.input ?? "").includes(input.id)))
+    return fail(
+      "Simplify may have applied to a different job. Check your applications there.",
+    );
+  if (applied.length > 1)
+    return fail(
+      "Simplify was asked more than once for this job. Check your applications there.",
+    );
   if (result.stopped) return fail(result.stopped);
   const link = events.find((e) => e.subtype === "init")?.mcp_servers?.[0];
   if (link && !["connected", "pending"].includes(link.status))
@@ -224,7 +304,7 @@ async function ask(step, input, config, cwd, signal) {
   const reply = json(end.result);
   if (!reply)
     return fail(text(end.result) || "Simplify's answer could not be read.");
-  return { ...wrap(shape[step](reply, results)), sent };
+  return { ...wrap(shape[step](reply, results, facts(whole))), sent };
 }
 const wrap = (v) => (Array.isArray(v) ? { list: v } : v);
 module.exports = { status, connect, ask };

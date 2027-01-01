@@ -36,15 +36,16 @@ say({type:"system",subtype:"init",mcp_servers:[{name:"simplify",status:"connecte
 const use=(name,input,out)=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 if(out!==undefined)say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
 const end=(v)=>say({type:"result",subtype:"success",is_error:false,result:"Here it is:\\n\`\`\`json\\n"+JSON.stringify(v)+"\\n\`\`\`"});
-if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
+if(input.includes("search_jobs")){const found=input.includes("job title")?w.aimed:w.matches;
+use("search_jobs",{},JSON.stringify({items:found.map((x)=>({...x,auto_apply_enabled:x.autopilot}))}));end(found)}
 else if(input.includes("Job Tracker"))end(w.tracker);
 else if(input.includes("get_auto_apply_credits")){use("get_auto_apply_settings",{},"Tailor resume: on");end(w.ready)}
 else if(/^I confirmed/.test(input)){const id=input.match(/job ID "([^"]+)"/)[1],r=w.apply[id];
 if(r==="refused")return say({type:"result",is_error:true,result:"Daily limit reached"});
-use("auto_apply_to_job",{job_id:id});
+use("auto_apply_to_job",{req:{posting_id:id}},r==="crash"?undefined:JSON.stringify(r));
 if(r==="crash")process.exit(1);
 end(r)}
-else if(input.includes("get_application_status"))end(w.status)}
+else if(input.includes("get_application_status")){use("get_application_status",{},JSON.stringify(w.status));end(w.status)}}
 else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false,result:w.review})}`,
 );
 const windows = process.platform === "win32";
@@ -123,7 +124,9 @@ try {
   // Reading can never submit, and no other connector or tool is available.
   assert.equal(
     search.tools,
-    "mcp__simplify__search_*,mcp__simplify__get_*,mcp__simplify__list_*",
+    ["search_jobs", "get_job", "get_my_matches", "get_preferences"]
+      .map((name) => "mcp__simplify__" + name)
+      .join(","),
   );
   assert.match(search.args, /--tools {2}--restricted .*--strict-mcp-config/);
   assert.equal(search.url, "https://mcp.simplify.jobs/mcp");

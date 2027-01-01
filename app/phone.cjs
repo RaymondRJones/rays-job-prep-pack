@@ -5,7 +5,9 @@ const fs = require("node:fs"),
 const { protect, decode, replace } = require("./storage.cjs");
 
 const PAIRING = 10 * 60 * 1000,
-  MAX_PHONES = 8;
+  MAX_PHONES = 8,
+  // A phone nobody used for this long has to be added again.
+  UNUSED = 60 * 24 * 60 * 60 * 1000;
 // Everything a phone may ask for. app/phone.js answers.
 const asks = ["state", "find", "stop", "prepare", "submit", "check"];
 const text = (v, max) =>
@@ -27,6 +29,8 @@ function phones({ dir, relay, emit, awake }) {
   } catch {
     // Unreadable keys cannot be recovered. Phones have to be added again.
   }
+  const current = (x) => Date.now() - x.seen < UNUSED;
+  kept.devices = kept.devices.filter(current);
   const store = () => replace(file, protect(JSON.stringify(kept)));
   const wanted = () => !!relay && (kept.devices.length > 0 || !!pairing);
   const changed = () => emit("phones", state());
@@ -35,7 +39,15 @@ function phones({ dir, relay, emit, awake }) {
     return {
       available: !!relay,
       online,
-      pairing: pairing && { link: pairing.link, until: pairing.until },
+      pairing: pairing && {
+        link: pairing.link,
+        until: pairing.until,
+        // A phone that has the code and waits for a yes.
+        asking: pairing.claim && {
+          name: pairing.claim.device.name,
+          number: pairing.claim.number,
+        },
+      },
       devices: kept.devices.map(({ id, name, seen }) => ({
         ...{ id, name, seen },
         connected: [...live.values()].some((x) => x.ok && x.device.id === id),
@@ -47,8 +59,16 @@ function phones({ dir, relay, emit, awake }) {
       socket.send(JSON.stringify(message));
   };
   function end(from) {
-    live.delete(from);
+    gone(from);
     post({ to: from, end: true });
+  }
+  function gone(from) {
+    const link = live.get(from);
+    live.delete(from);
+    if (link && pairing?.claim === link) {
+      pairing.claim = null;
+      changed();
+    }
   }
   async function connect() {
     clearTimeout(retry);
@@ -78,9 +98,10 @@ function phones({ dir, relay, emit, awake }) {
       } catch {
         return;
       }
+      if (!message || typeof message !== "object") return;
       if (message.from) receive(message.from, message.data);
       else if (message.gone) {
-        live.delete(message.gone);
+        gone(message.gone);
         changed();
       } else if (message.ready) {
         online = true;
@@ -101,6 +122,7 @@ function phones({ dir, relay, emit, awake }) {
     socket = null;
     online = false;
     live.clear();
+    if (pairing) pairing.claim = null;
     clearInterval(beat);
     clearTimeout(retry);
     awake(false);
@@ -123,10 +145,11 @@ function phones({ dir, relay, emit, awake }) {
       if (live.get(from) !== link) return;
       if (!link.channel) return greet(from, link, data);
       const message = await link.channel.open(data);
-      if (!link.ok) welcome(link, message);
+      if (!link.ok && link.pairing) return claim(from, link, message);
+      if (!link.ok) welcome(from, link);
       // It may have been removed while this message was on its way.
       if (!kept.devices.includes(link.device)) return end(from);
-      if (message?.type === "hello") return send(from, { type: "welcome" });
+      if (message?.type === "hello") return;
       const { type, id } = message;
       if (!asks.includes(type) || !/^[\w-]{1,40}$/.test(id))
         throw Error("Not allowed.");
@@ -136,42 +159,58 @@ function phones({ dir, relay, emit, awake }) {
   // The first message is not sealed yet. It says which key to use.
   async function greet(from, link, data) {
     const c = await crypt;
-    const nonce = c.encode(c.random());
+    if (data.v !== c.VERSION) return refuse(from, "version");
+    const mine = await c.newPair();
+    const reply = { nonce: c.encode(c.random()), key: mine.raw };
     const open = async (key) =>
-      c.channel(await c.keyFrom(key), data.nonce, nonce, "computer");
+      c.channel(await c.keyFrom(key), mine, data, reply, "computer");
     if (data.pair) {
-      if (!pairing || Date.now() > pairing.until || data.pair !== pairing.id)
+      if (
+        !pairing ||
+        pairing.claim ||
+        Date.now() > pairing.until ||
+        data.pair !== pairing.id
+      )
         return refuse(from);
-      const mine = await c.newPair();
       const key = await c.deviceKey(mine, data.key, pairing.code, "computer");
       link.pairing = pairing;
+      link.number = await c.numberOf(await c.keyFrom(key));
       link.device = { id: c.encode(c.random(16)), key: c.encode(key) };
       link.channel = await open(key);
-      const { id } = link.device;
-      return post({ to: from, data: { nonce, key: mine.raw, device: id } });
+      reply.device = link.device.id;
+    } else {
+      link.device = kept.devices.find((x) => x.id === data.device);
+      if (!link.device || !current(link.device)) return refuse(from);
+      link.channel = await open(c.decode(link.device.key, 32));
     }
-    link.device = kept.devices.find((x) => x.id === data.device);
-    if (!link.device) return refuse(from);
-    link.channel = await open(c.decode(link.device.key, 32));
-    post({ to: from, data: { nonce } });
+    post({ to: from, data: reply });
   }
-  function refuse(from) {
-    post({ to: from, data: { refused: true } });
+  function refuse(from, why = true) {
+    post({ to: from, data: { refused: why } });
     end(from);
   }
-  // Only a phone that holds the right key gets a sealed message this far.
-  function welcome(link, message) {
+  // Only a phone that read the code gets a sealed message this far. The
+  // person at the computer still has to say that it is theirs.
+  function claim(from, link, message) {
+    if (link.pairing !== pairing || pairing.claim || Date.now() > pairing.until)
+      throw Error("That code was already used.");
+    link.device.name = text(message?.name, 60) || "Phone";
+    link.from = from;
+    pairing.claim = link;
+    // It had the code, so strangers must not push it out while it waits.
+    post({ to: from, ok: true });
+    changed();
+  }
+  function welcome(from, link) {
     link.device.seen = Date.now();
-    if (link.pairing) {
-      if (link.pairing !== pairing || Date.now() > pairing.until)
-        throw Error("That code was already used.");
-      link.device.name = text(message?.name, 60) || "Phone";
-      kept.devices.push(link.device);
-      pairing = null;
-      emit("phoneAdded", link.device.name);
-    }
     link.ok = true;
     store();
+    // Lets the relay keep this connection when strangers crowd the room.
+    post({ to: from, ok: true });
+    // Two open pages for each phone are enough. Close the older ones.
+    const same = [...live].filter(([, x]) => x.ok && x.device === link.device);
+    for (const [old] of same.slice(0, -2)) refuse(old, "elsewhere");
+    send(from, { type: "welcome" });
     changed();
   }
   function send(from, message) {
@@ -179,12 +218,20 @@ function phones({ dir, relay, emit, awake }) {
     if (!link?.ok) return;
     link.out(async () => {
       const data = await link.channel.seal(message);
+      // The relay would close this computer's connection for a longer one.
+      if (data.length > 200000) throw Error("Too long.");
       if (live.get(from) === link) post({ to: from, data });
     });
   }
 
-  if (relay) connect();
+  let started = false;
   return {
+    // The page asks for this first, once it is ready to answer phones.
+    start() {
+      if (!started) connect();
+      started = true;
+      return state();
+    },
     state,
     async pair() {
       if (!relay) throw Error("Phone access is not available in this version.");
@@ -204,8 +251,20 @@ function phones({ dir, relay, emit, awake }) {
       settle();
       return state();
     },
-    unpair() {
+    // The answer to "is this your phone?", with the number that was shown.
+    approve(number) {
+      const link = pairing?.claim;
+      if (!link || link.number !== number || Date.now() > pairing.until)
+        return false;
+      kept.devices.push(link.device);
       pairing = null;
+      welcome(link.from, link);
+      return true;
+    },
+    unpair() {
+      const link = pairing?.claim;
+      pairing = null;
+      if (link) refuse(link.from);
       settle();
     },
     remove(id) {

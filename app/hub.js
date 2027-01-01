@@ -7,6 +7,7 @@ const over = ["FAILED", "EXPIRED", "CANCELLED"];
 const waiting = {
   AWAITING_APPROVAL: "Needs your approval in Simplify",
   NEEDS_INPUT: "Needs an answer in Simplify",
+  UNCLEAR: "Simplify has not confirmed this. Check it there",
 };
 
 export function createHub(ui) {
@@ -18,6 +19,7 @@ export function createHub(ui) {
     account = null;
   const off = new Set(),
     sending = new Set(),
+    batches = new Set(),
     states = new Map();
   // Jobs already offered by "Pick one and apply", so it moves on.
   const passed = new Set();
@@ -64,11 +66,20 @@ export function createHub(ui) {
   // Everything that can be applied to now. Matches come first, best first.
   function ready() {
     const { jobs } = ui.data();
+    // Named after the job, so a choice cannot move to another job when the
+    // list changes.
+    const seen = new Set();
     const fresh = kept()
-      .list.map((x, n) => ({ ...x, key: "match" + n, match: true }))
+      .list.map((x, n) => ({
+        ...x,
+        n,
+        key: "match-" + (x.id ? x.id.replace(/[^\w.-]/g, "_") : n),
+        match: true,
+      }))
       .filter(
         (x) =>
           !x.gone &&
+          !(seen.has(x.key) || !seen.add(x.key)) &&
           // A search for a title, years and stack can return near misses.
           (!kept().asked || x.fits) &&
           !duplicateOf({ ...x, id: "" }, jobs),
@@ -131,7 +142,7 @@ export function createHub(ui) {
     if (!runs.length && !asks.length) return "";
     const line = (x, text, buttons) =>
       `<div class="suggestion job"><div><b>${esc(x.name)}</b><p>${esc(x.company)}</p><small>${esc(text)}</small></div><div class="quick">${buttons}</div></div>`;
-    return `<section class="review"><h2>In progress</h2>${runs
+    return `<section class="review"><div class="row"><h2>In progress</h2>${sending.size > 1 ? btn("hub-halt", "Stop the rest", "square") : ""}</div>${runs
       .map((x) =>
         line(
           x,
@@ -350,12 +361,42 @@ export function createHub(ui) {
   }
   // The Simplify job a match or a saved role stands for.
   const ref = (x) => (x.match ? x.id : x.simplify);
-  function submit(list, resume, settings) {
+  // Whether these jobs can still be applied to. A list may have been on screen
+  // for a while, here or on a phone, and the other one may have sent it.
+  const unchanged = (list) =>
+    list.every((x) => {
+      const now = find(x.key);
+      return now && ref(now) === ref(x) && !ui.applying.has(x.key);
+    });
+  const moved = "The list has changed. Choose again.";
+  // Returns why nothing was sent, or "". "device" is the phone that asked.
+  async function submit(list, resume, settings, device) {
+    if (!unchanged(list) || !list.every(auto)) return moved;
     const jobs = list.map(keep);
+    for (const job of jobs) {
+      job.run = "pending";
+      sending.add(job.id);
+    }
+    const batch = { device, halted: false };
+    batches.add(batch);
     // Saved before sending, so a crash cannot lead to applying twice.
-    for (const job of jobs) job.run = "pending";
-    ui.save();
-    send(jobs, resume, settings);
+    if (!(await ui.save())) {
+      batches.delete(batch);
+      for (const job of jobs) {
+        job.run = "";
+        sending.delete(job.id);
+      }
+      redraw();
+      return "This could not be saved, so nothing was sent.";
+    }
+    send(jobs, resume, settings, batch);
+    redraw();
+    return "";
+  }
+  // Keeps jobs that were not started from being sent.
+  function halt(device) {
+    for (const batch of batches)
+      if (!device || batch.device === device) batch.halted = true;
   }
   // "one" means the app picked the job, so it can offer a different one.
   async function apply(list, one) {
@@ -384,6 +425,7 @@ export function createHub(ui) {
               names(mine),
         () => {
           ui.close();
+          if (!unchanged(mine)) return ui.problem(moved);
           chrome(mine);
         },
         "Start applying",
@@ -412,10 +454,12 @@ export function createHub(ui) {
         (mine.length
           ? `<h3>You review ${mine.length === 1 ? "this" : "these"} in Chrome</h3>${names(mine)}`
           : ""),
-      (v) => {
+      async (v) => {
         ui.close();
+        if (!unchanged(list)) return ui.problem(moved);
         if (blocked || v.review) return chrome(list.filter((x) => x.channel));
-        submit(hands, v.resume, r.settings);
+        const why = await submit(hands, v.resume, r.settings);
+        if (why) return ui.problem(why);
         if (mine.length) chrome(mine);
         else redraw();
       },
@@ -433,11 +477,13 @@ export function createHub(ui) {
       jobs.map((job) => ({ ...job, url: ui.link(job.channel) })),
     );
   }
-  async function send(jobs, resume, settings) {
+  async function send(jobs, resume, settings, batch) {
     let done = 0,
-      stopped = "";
-    for (const job of jobs) sending.add(job.id);
+      failed = 0,
+      stopped = "",
+      reason = "";
     for (const job of jobs) {
+      if (batch.halted) stopped ||= "Stopped. The rest were not sent.";
       if (!stopped) {
         const r = await api
           .simplify(
@@ -453,19 +499,27 @@ export function createHub(ui) {
           if (!r.sent) job.run = "";
           stopped ||= "Claude did not start the application.";
         } else if (settle(job, r)) done++;
+        else if (over.includes(r.status)) {
+          failed++;
+          reason ||=
+            `Autopilot did not submit ${job.name} at ${job.company}. ${r.reason ?? ""}`.trim();
+        }
       } else job.run = "";
       sending.delete(job.id);
       ui.save();
       redraw();
     }
-    problemText = stopped;
+    batches.delete(batch);
+    problemText = stopped || reason;
     redraw();
     ui.notify(
       stopped
         ? "Autopilot stopped early. Open Apply to see why"
-        : done === jobs.length
-          ? plural(done, "application") + " submitted"
-          : plural(jobs.length, "application") + " handed to Autopilot",
+        : failed
+          ? `Autopilot could not submit ${failed} of ${plural(jobs.length, "application")}`
+          : done === jobs.length
+            ? plural(done, "application") + " submitted"
+            : plural(jobs.length, "application") + " handed to Autopilot",
     );
     // Autopilot usually needs a minute or two. Look once, then on request.
     if (jobs.some((x) => x.run && x.run !== "pending"))
@@ -519,15 +573,20 @@ export function createHub(ui) {
   // What a phone can see and do. It gets the same steps as this page, and
   // never more than the jobs themselves: no notes, contacts or resume text.
   let offer = null;
+  // Long lists of long texts would not fit in one message.
+  const short = (v) => String(v ?? "").slice(0, 200);
+  const forPhone = () => ready().filter((x) => !ui.applying.has(x.key));
   const card = (x) => ({
     key: x.key,
-    name: x.name,
-    company: x.company,
-    place: [x.location, x.pay, x.posted && "Posted " + x.posted]
-      .filter(Boolean)
-      .join(" · "),
-    why: x.why ?? "",
-    url: ui.link(x.channel) || "",
+    name: short(x.name),
+    company: short(x.company),
+    place: short(
+      [x.location, x.pay, x.posted && "Posted " + x.posted]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    why: short(x.why),
+    url: (ui.link(x.channel) || "").slice(0, 1000),
     auto: auto(x),
   });
   const refuse = (error) => ({ error });
@@ -539,20 +598,24 @@ export function createHub(ui) {
       return {
         link: link || "checking",
         busy: busy?.label ?? (sending.size ? "Sending to Autopilot" : ""),
-        canStop: !!busy,
-        problem: problemText,
-        jobs: ready().slice(0, 60).map(card),
+        canStop: !!busy || sending.size > 1,
+        problem: problemText.slice(0, 1000),
+        jobs: forPhone().slice(0, 60).map(card),
         going: jobs
           .filter((x) => x.run && x.status === "Saved")
+          .slice(0, 60)
           .map((x) => ({
-            ...{ id: x.id, name: x.name, company: x.company },
+            ...{ id: x.id, name: short(x.name), company: short(x.company) },
             text: progressText(x),
             canCheck: x.run !== "pending" && !sending.has(x.id),
           })),
         applied: jobs
           .filter((x) => x.simplify && x.status === "Applied")
           .slice(0, 5)
-          .map((x) => ({ name: x.name, company: x.company, date: x.date })),
+          .map((x) => ({
+            ...{ name: short(x.name), company: short(x.company) },
+            date: x.date,
+          })),
       };
     },
     async find(request) {
@@ -563,15 +626,15 @@ export function createHub(ui) {
       const ok = await matches(true, request);
       return ok ? { found: ready().filter((x) => x.match).length } : {};
     },
-    stop: () => api.cancel(busy?.id),
+    stop: () => (busy ? api.cancel(busy.id) : halt()),
+    halt,
     // Nothing is sent here. It returns exactly what "submit" would send.
     async prepare(keys, device) {
       if (ui.demo()) return refuse("Your computer is showing sample data.");
       if (busy || sending.size)
         return refuse("Your computer is busy. Try again in a moment.");
-      const list = ready().filter((x) => keys.includes(x.key) && auto(x));
-      if (!list.length || list.length !== keys.length)
-        return refuse("The list has changed. Choose again.");
+      const list = forPhone().filter((x) => keys.includes(x.key) && auto(x));
+      if (!list.length || list.length !== keys.length) return refuse(moved);
       const r = await call("ready", {}, "Checking your Simplify account");
       if (r.error) return refuse(r.error);
       const blocked = blocker(r, list.length);
@@ -582,7 +645,7 @@ export function createHub(ui) {
       return { offer: id, jobs: list.map(card), resumes, credits, settings };
     },
     // An offer works once, so a repeated request cannot apply twice.
-    submit(id, resume, device, name) {
+    async submit(id, resume, device, name) {
       const given = offer;
       if (!given || given.id !== id || given.device !== device)
         return refuse("That was already used. Check In progress.");
@@ -593,13 +656,8 @@ export function createHub(ui) {
         return refuse("Your computer is busy. Review the jobs again.");
       if (!given.resumes.some((x) => x.id === resume))
         return refuse("Choose a resume.");
-      const same = given.list.every((x) => {
-        const now = find(x.key);
-        return now && auto(now) && ref(now) === ref(x);
-      });
-      if (!same) return refuse("The list has changed. Choose again.");
-      submit(given.list, resume, given.settings);
-      redraw();
+      const why = await submit(given.list, resume, given.settings, device);
+      if (why) return refuse(why);
       ui.notify(
         "Applying to " + plural(given.list.length, "job") + " from " + name,
       );
@@ -634,6 +692,7 @@ export function createHub(ui) {
     },
     "hub-tracker": tracker,
     "hub-stop": () => api.cancel(busy?.id),
+    "hub-halt": () => halt(),
     "hub-clear": () => {
       problemText = "";
       redraw();
@@ -650,7 +709,7 @@ export function createHub(ui) {
     "hub-drop": (key) => {
       const x = find(key);
       if (!x.match) return ui.dismiss(ui.data().jobs.find((j) => j.id === key));
-      const match = kept().list[Number(key.slice(5))];
+      const match = kept().list[x.n];
       match.gone = true;
       ui.save();
       redraw();
@@ -692,6 +751,7 @@ export function createHub(ui) {
     page,
     actions,
     phone,
+    sending: (id) => sending.has(id),
     pick(key, on) {
       for (const x of key === "all" ? ready() : [{ key }])
         off[on ? "delete" : "add"](x.key);

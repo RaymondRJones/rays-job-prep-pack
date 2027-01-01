@@ -24,3 +24,8 @@
     justify-items: center;
   }
 }
+.number {
+  font: 600 28px var(--mono);
+  letter-spacing: 2px;
+  color: var(--text);
+}

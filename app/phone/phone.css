@@ -256,3 +256,10 @@ pre {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+.number {
+  font:
+    600 36px ui-monospace,
+    monospace;
+  letter-spacing: 3px;
+  color: var(--text);
+}
