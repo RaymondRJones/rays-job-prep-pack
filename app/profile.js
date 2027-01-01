@@ -1,7 +1,7 @@
 // The Profile page.
 import { linkedinUrl } from "./resume.js";
 import { on, onSubmit } from "./actions.js";
-import { $, btn, field, heading, words } from "./dom.js";
+import { $, btn, field, heading, lock, words } from "./dom.js";
 import { hide, toast } from "./messages.js";
 import { render } from "./shell.js";
 import { data, drafts, dropDrafts, editing, save, starting } from "./state.js";
@@ -27,12 +27,13 @@ export function createProfile({
       heading(
         "Profile",
         starting()
-          ? "Step 1 of 3. Add your resume, then connect an AI agent and find roles."
+          ? "Add your resume, or connect Simplify to bring it in."
           : "Your AI tools start from this. It is only sent when you start a session.",
+        lock(),
       ) +
       `<form id="profile" class="stack"><div class="pair"><div class="source">${paper("Resume", "resume", value("resume"), "Paste your resume or import a file.")}<div class="row"><small data-count="resume"></small>${btn("copyResume", "Copy", "copy", "link")}</div>${upload("resume", "resume")}</div>
  <div class="source">${field("Target role", "target", value("target"), "text", 'placeholder="For example, Senior Backend Engineer"')}${field("LinkedIn link", "linkedin", value("linkedin"), "text", 'placeholder="linkedin.com/in/your-name"')}${paper("LinkedIn profile", "profile", value("profile"), "Paste your headline, About section and experience.")}<div class="row"><small data-count="profile"></small></div>${upload("profile", "LinkedIn PDF")}${linkedinHelp()}</div></div>
- <footer>${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">${starting() ? "Save and continue" : "Save profile"}</button></footer></form>`
+ <footer>${btn("assist-setup", "My details", "list-checks")}${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">${starting() ? "Save and continue" : "Save profile"}</button></footer></form>`
     );
   }
   function profileState() {

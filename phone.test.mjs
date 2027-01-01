@@ -273,13 +273,13 @@ try {
   assert.equal((await at("Soylent")).status, "Saved");
   await p.keyboard.press("Escape");
   await p.getByRole("heading", { name: "From your phone" }).waitFor();
-  assert.equal(await p.getByText("Picked on your phone ·").count(), 2);
+  assert.equal(await p.getByText("Picked on your phone").count(), 2);
   await shot(p, "from-phone");
   await shot(phone, "phone-waiting");
   await click("hub-phone");
   assert.match(
     await p.locator("dialog").innerText(),
-    /Apply to 2 jobs[^]*Soylent[^]*before anything is sent/,
+    /Apply to 2 jobs[^]*Soylent[^]*before it is sent/,
   );
   await p.keyboard.press("Escape");
   // Saying that one was applied to takes a second yes.

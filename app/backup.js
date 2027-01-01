@@ -1,4 +1,4 @@
-import { agents, stages, contacts, prompt, ways } from "./data.js";
+import { agents, stages, contacts, prompt, standing, ways } from "./data.js";
 
 function check(condition) {
   if (!condition) throw Error("Invalid backup");
@@ -39,6 +39,7 @@ export function validateBackup(v) {
     "linkedin",
     "file",
     "stories",
+    "standing",
   ]);
   if (d.linkedin !== undefined) check(text(d.linkedin));
   if (d.file) check(uuid.test(d.file));
@@ -51,6 +52,17 @@ export function validateBackup(v) {
     }
   }
   check([d.target, d.profile, d.resume].every(text));
+  if (d.standing !== undefined) {
+    fields(
+      d.standing,
+      standing.map((x) => x.key),
+    );
+    for (const { key, options } of standing) {
+      const value = d.standing[key] ?? "";
+      check(text(value) && value.length <= 500);
+      check(!value || !options || options.includes(value));
+    }
+  }
   const ids = new Set();
   if (d.stories !== undefined) {
     check(Array.isArray(d.stories) && d.stories.length <= 5000);
@@ -88,10 +100,20 @@ export function validateBackup(v) {
           "reached",
           "log",
           ...(key === "jobs"
-            ? ["location", "pay", "opened", "simplify", "run", "runUrl", "via"]
+            ? [
+                "location",
+                "pay",
+                "opened",
+                "simplify",
+                "run",
+                "runUrl",
+                "via",
+                "sent",
+              ]
             : ["job", "draft"]),
         ]);
-        const { log = [], ...rest } = x;
+        const { log = [], sent: form, ...rest } = x;
+        if (form !== undefined) sent(form);
         check(
           Object.values(rest).every(text) && text(x.name) && text(x.company),
         );
@@ -155,6 +177,17 @@ export function validateBackup(v) {
     }
   }
 }
+function sent(v) {
+  fields(v, ["at", "confirmed", "answers", "agreed", "steps", "resume"]);
+  check(date(v.at) && typeof v.confirmed === "boolean" && text(v.resume));
+  check(Array.isArray(v.answers) && v.answers.length <= 2000);
+  for (const a of v.answers) {
+    fields(a, ["question", "answer", "source"]);
+    check([a.question, a.answer, a.source].every(text));
+  }
+  for (const list of [v.agreed, v.steps])
+    check(Array.isArray(list) && list.length <= 1000 && list.every(text));
+}
 function session(s) {
   fields(s, [
     "id",
@@ -169,7 +202,13 @@ function session(s) {
     "person",
     "story",
     "decisions",
+    "usage",
   ]);
+  if (s.usage !== undefined) {
+    const names = ["calls", "input", "output", "cost"];
+    fields(s.usage, names);
+    check(names.every((k) => Number.isFinite(s.usage[k]) && s.usage[k] >= 0));
+  }
   for (const id of [s.job, s.person, s.story])
     check(id === undefined || uuid.test(id));
   if (s.decisions !== undefined) {

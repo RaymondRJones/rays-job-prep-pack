@@ -3,11 +3,18 @@ import { day } from "./data.js";
 import { onSimplify } from "./records.js";
 import { on } from "./actions.js";
 import { $, btn, dialog, esc, field, link } from "./dom.js";
-import { hide, modal, problem } from "./messages.js";
-import { render } from "./shell.js";
+import { closed, hide, modal, problem } from "./messages.js";
+import { go, render } from "./shell.js";
 import { data, save } from "./state.js";
 
-export function createSubmitted({ applying, change, edit, keep, rates }) {
+export function createSubmitted({
+  assist,
+  applying,
+  change,
+  edit,
+  keep,
+  rates,
+}) {
   // Only the person applying knows whether the form went through.
   function askSubmitted(x) {
     modal(
@@ -80,7 +87,7 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
     submitted(k) {
       askSubmitted(data.jobs.find((x) => x.id === k));
     },
-    apply(k, id) {
+    async apply(k, id) {
       let job = id && data.jobs.find((x) => x.id === id);
       if (!job) {
         const form = $("dialog form");
@@ -91,12 +98,10 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
         job = keep(k, form.dataset.draft.split(":")[2]);
         save();
         render();
-        // The record exists now, so a later save must not add it again.
-        edit("jobs", job.id);
       }
-      // Simplify's own pages are for the person, not for automation.
-      if (onSimplify(job.channel)) return openLink(k, job.id, true);
-      applying.begin({ ...job, url: link(k, job.channel) });
+      await closed();
+      go("Apply");
+      assist.begin([job.id]);
     },
     applySetup() {
       applying.setup();
@@ -116,5 +121,8 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
     simplify: (k, id) => openLink(k, id, true),
     open: (k, id) => openLink(k, id),
   });
-  return { everyday: (id) => openLink("jobs", id, true) };
+  return {
+    everyday: (id) => openLink("jobs", id, true),
+    asked: (id) => askSubmitted(data.jobs.find((x) => x.id === id)),
+  };
 }

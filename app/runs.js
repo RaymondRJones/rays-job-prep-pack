@@ -1,15 +1,17 @@
 // Sending sessions to the agent, one by one or as a queue, and opening them.
 import { agents, day, prompt, webTools } from "./data.js";
 import { on } from "./actions.js";
-import { dialog, esc, land, main, say, uuid } from "./dom.js";
+import { btn, dialog, esc, land, main, say, uuid } from "./dom.js";
 import { found } from "./filters.js";
 import { modal, notify, problem, toast } from "./messages.js";
-import { commit, go, render, sidebar } from "./shell.js";
+import { commit, go, notices, render, sidebar } from "./shell.js";
+import { add, clock, sentence } from "./usage.js";
 import {
   agent,
   agentName,
   data,
   page,
+  paused,
   picked,
   queue,
   running,
@@ -20,7 +22,7 @@ import {
   unseen,
 } from "./state.js";
 
-export function createRuns({ alertAway, configure, progress, redraw }) {
+export function createRuns({ alertAway, configure, progress, redraw, usage }) {
   // Start reading at the top of the newest answer.
   function showAnswer() {
     const answers = main.querySelectorAll("article");
@@ -43,7 +45,9 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
     running.delete(s.id);
     const stay = progress.finish(s.id);
     s.error = answer.error || "";
-    if (!s.error) s.messages.push({ role: "assistant", content: answer });
+    if (!s.error) s.messages.push({ role: "assistant", content: answer.text });
+    if (answer.usage) s.usage = add(s.usage, answer.usage);
+    usage.count(usage.tool(s), s.config.provider, answer);
     save();
     const news = s.title + (s.error ? " needs attention" : " is ready");
     if (!quiet)
@@ -53,12 +57,14 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
     if (session === s) {
       render();
       if (!stay()) showAnswer();
-      return say(news);
+      say(news);
+      return answer;
     }
     unseen.add(s.id);
     refreshActivity();
-    if (quiet || !data.history.includes(s)) return;
-    notify(news, [["Open", () => openSession(s)]]);
+    if (!quiet && data.history.includes(s))
+      notify(news, [["Open", () => openSession(s)]]);
+    return answer;
   }
   function refreshActivity() {
     sidebar();
@@ -66,32 +72,54 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
     if (page === "AI tools" && agent === null) render();
   }
   let draining = false,
+    current = null,
     finished = [];
+  // The queue is kept on this computer, so a limit or a restart cannot lose it.
+  function keepQueue() {
+    if (!queue.length) set({ paused: null });
+    const ids = (current ? [current, ...queue] : queue).map((s) => s.id);
+    state.prefs.waiting = { ids, ...paused };
+    save();
+  }
+  const matches = (n) => n + (n === 1 ? " role match" : " role matches");
   async function drain() {
     if (draining) return;
     draining = true;
-    while (queue.length) {
-      const s = queue.shift();
-      await generate(s, true);
+    while (queue.length && !paused) {
+      const s = (current = queue.shift());
+      keepQueue();
+      const { limit } = (await generate(s, true)) ?? {};
+      current = null;
+      if (limit) {
+        // Everything after it would fail too, so all of them wait.
+        unseen.delete(s.id);
+        set({
+          queue: [s, ...queue],
+          paused: { text: s.error, resets: limit.resets, auto: false },
+        });
+        break;
+      }
       finished.push(s);
       // A limit or sign-in problem would fail every session after this one too.
       if (s.error && s.error !== "Stopped") {
         for (const next of queue)
           next.error = "Not started, because the session before it failed.";
         set({ queue: [] });
-        save();
       }
     }
     draining = false;
+    keepQueue();
     const ready = finished.filter((s) => !s.error).length,
       failed = finished.some((s) => s.error && s.error !== "Stopped");
     finished = [];
-    refreshActivity();
-    const news =
-      ready +
-      (ready === 1 ? " role match is ready" : " role matches are ready") +
-      (failed ? ". The rest need attention" : "");
-    if (!ready && !failed) return;
+    // A notice about the pause belongs above whatever page is open.
+    if (paused && !dialog.open) render();
+    else refreshActivity();
+    if (!ready && !failed && !paused) return;
+    const done = matches(ready) + (ready === 1 ? " is ready" : " are ready");
+    const news = paused
+      ? (ready ? done + ". " : "") + "The rest wait for your plan's limit"
+      : done + (failed ? ". The rest need attention" : "");
     notify(news, [
       [
         "Open",
@@ -138,11 +166,14 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
         store.history.unshift(...added);
         queue.push(...added);
         picked.clear();
+        keepQueue();
         commit();
         toast(
-          added.length === 1
-            ? "Comparing 1 role"
-            : "Comparing " + added.length + " roles",
+          paused
+            ? "Added to the paused queue in History"
+            : added.length === 1
+              ? "Comparing 1 role"
+              : "Comparing " + added.length + " roles",
         );
         drain();
       },
@@ -157,7 +188,58 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
     showAnswer();
     land();
   }
+  const mine = () => queue.filter((s) => data.history.includes(s)).length;
+  notices.push(() => {
+    if (!paused || !mine() || !["History", "AI tools"].includes(page))
+      return "";
+    const { text, resets, auto } = paused,
+      later = resets > Date.now();
+    return `<div class="notice warn"><span><b>${matches(mine())} waiting.</b> ${esc(sentence(text))}${auto ? ` Continues by itself at ${clock(resets)} if RayJobPrep is open.` : later ? ` The limit resets at ${clock(resets)}.` : ""}</span><span class="quick">${later ? btn("queue-auto", auto ? "Wait for me instead" : "Continue at " + clock(resets)) : ""}${btn("queue-go", "Continue now", "play")}${btn("queue-clear", "Cancel them")}</span></div>`;
+  });
+  function resume() {
+    set({ paused: null });
+    drain();
+    render();
+  }
+  setInterval(() => {
+    if (paused?.auto && Date.now() >= paused.resets && !dialog.open) resume();
+  }, 15000);
+  // Pick up what was waiting when the app closed, but start nothing unasked.
+  {
+    const {
+      ids = [],
+      text,
+      resets = 0,
+      auto = false,
+    } = state.prefs.waiting ?? {};
+    const list = ids
+      .map((id) => state.real.history.find((s) => s.id === id))
+      .filter((s) => s?.error);
+    if (list.length)
+      set({
+        queue: list,
+        paused: {
+          ...{
+            text: text || "RayJobPrep closed before these were done.",
+            resets,
+          },
+          auto,
+        },
+      });
+  }
   on({
+    "queue-go": resume,
+    "queue-auto"() {
+      set({ paused: { ...paused, auto: !paused.auto } });
+      keepQueue();
+      render();
+    },
+    "queue-clear"() {
+      for (const s of queue) s.error = "Stopped";
+      set({ queue: [] });
+      keepQueue();
+      render();
+    },
     compareAll() {
       compareMany(found().filter((x) => picked.has(x.id)));
     },
@@ -166,7 +248,7 @@ export function createRuns({ alertAway, configure, progress, redraw }) {
       if (queue.includes(s)) {
         set({ queue: queue.filter((x) => x !== s) });
         s.error = "Stopped";
-        save();
+        keepQueue();
         render();
       } else api.cancel(s.id);
     },

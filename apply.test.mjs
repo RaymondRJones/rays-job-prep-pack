@@ -32,6 +32,17 @@ let autofills = 0,
   release;
 const combo = (id, label, options) =>
   `<label id="${id}-label" for="${id}">${label}*</label><div class="select__control"><span class="shown">Select...</span><input id="${id}" role="combobox" aria-labelledby="${id}-label" aria-required="true"></div><div class="menu" hidden>${options.map((o) => `<div role="option">${o}</div>`).join("")}</div>`;
+// Two past employers, a city to get wrong, and a file box that refuses files.
+const history = `<label>Company*<input name="c1" required></label><label>Company*<input name="c2" required></label>
+${combo("c", "City", ["Springfield, IL", "Springfield, MA"])}<input type="hidden" name="c">
+<label for="cl">Cover letter</label><input id="cl" type="file" onchange="this.value=''">`;
+const extra = {
+  Initrode: history,
+  Initech: history,
+  // Filling in the form reveals an account form.
+  Tyrell: `<div id="account"></div><script>document.querySelector("[name=preferred]").addEventListener("input",()=>{account.innerHTML='<label>Password*<input type="password" name="pw" required></label>'})</script>`,
+};
+const unclear = ["Broken", "Cyberdyne", "Weyland"];
 const form = (company) => `<!doctype html><title>${company}</title>
 <h1>Engineer</h1><form id="f" method="post">
 <label for="n">Full name*</label><input id="n" name="n" required>
@@ -44,6 +55,7 @@ ${company === "Acme" ? combo("c", "City", ["Springfield, IL", "Springfield, MA"]
 <label for="p">Pronouns*</label><input id="p" name="p" required>
 <div role="group" aria-labelledby="r-label"><div id="r-label">Resume/CV*</div><input id="r" type="file" name="r" required><p>Accepted file types: pdf, doc</p></div>
 <label for="g">GitHub</label><input id="g" name="g">
+${extra[company] ?? ""}
 <input name="trap" aria-label="Leave this empty" style="position:absolute;left:-9999px">
 <button>Submit application</button></form>
 <div class="simplify-jobs-shadow-root"></div>
@@ -74,12 +86,14 @@ const server = http.createServer(async (req, res) => {
     if (company === "Slow") await new Promise((done) => (release = done));
     res.setHeader("content-type", "text/html");
     return res.end(
-      ["Broken", "Slow"].includes(company)
+      ["Slow", ...unclear].includes(company)
         ? "<p>Something went wrong.</p>"
         : "<h1>Thank you for applying</h1>",
     );
   }
   res.setHeader("content-type", "text/html");
+  // Slow enough to be skipped while it opens.
+  if (company === "Umbrella") await new Promise((r) => setTimeout(r, 4000));
   res.end(company === "autofilled" ? "" : form(company));
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -106,6 +120,7 @@ try {
     const launch = chromium.launchPersistentContext;
     chromium.launchPersistentContext = async function (...args) {
       const context = await launch.apply(this, args);
+      globalThis.chrome = context;
       const page = Object.getPrototypeOf(context.pages()[0]);
       const wait = page.waitForTimeout;
       page.waitForTimeout = function (ms) {
@@ -119,6 +134,11 @@ try {
   await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => errors.push(e.message));
   await p.waitForSelector("nav .active");
+  // Without Claude Code, forms open in the app's own Chrome window.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("assistReady");
+    ipcMain.handle("assistReady", () => ({ claude: false }));
+  });
   const click = (s) => p.locator(`[data-do="${s}"]`).first().click();
   const fill = (name, v) => p.locator(`dialog [name=${name}]`).fill(v);
   const answer = (label) =>
@@ -143,6 +163,7 @@ try {
   // Applying saves a new role first, then explains the one-time setup.
   await click("nav:Applications");
   const add = async (company) => {
+    await click("nav:Applications");
     await click("edit:jobs");
     assert.equal(await p.locator("[name=status]").inputValue(), "Saved");
     await fill("name", "Engineer");
@@ -211,6 +232,15 @@ try {
     ["Saved", "Applied"],
   );
 
+  assert.equal(acme.next, "Follow up");
+  assert.equal(acme.sent.confirmed, true);
+  const given = Object.fromEntries(
+    acme.sent.answers.map((a) => [a.question, [a.answer, a.source]]),
+  );
+  assert.deepEqual(given["Years of Python"], ["4+", "You"]);
+  assert.equal(given.City[0], "Springfield, IL");
+  assert.equal(given["Resume/CV"][0], "Ray_resume.pdf");
+
   // With every answer approved before, the next one needs no review.
   extension();
   await add("Globex");
@@ -276,6 +306,7 @@ try {
     await p.locator("dialog .primary").click();
   }
   await click("nav:Apply");
+  await p.locator('[data-job="all"]').check();
   await p.getByText("2 of 2 selected").waitFor();
   const before = sent.length;
   await click("hub-apply");
@@ -325,6 +356,152 @@ try {
     "Role 1 of 2",
     "Role 2 of 2",
   ]);
+
+  // Skipping a role while it opens does not leave the next one on its page.
+  const save = async (company) => {
+    await click("edit:jobs");
+    await fill("name", "Engineer");
+    await fill("company", company);
+    await fill("channel", url(company));
+    await p.locator("dialog .primary").click();
+  };
+  const sentTo = (company) => sent.filter((x) => x.company === company);
+  const job = async (company) =>
+    (await jobs()).find((x) => x.company === company);
+  await click("nav:Applications");
+  // The newest role comes first.
+  await save("Wayne");
+  await save("Umbrella");
+  await click("nav:Apply");
+  await p.locator('[data-job="all"]').check();
+  await p.getByText("2 of 2 selected").waitFor();
+  await click("hub-apply");
+  // Chrome clears the stand-in extension after a while, so keep putting it back.
+  extension();
+  setInterval(extension, 50).unref();
+  await p.locator("dialog .primary").click();
+  await p.getByText("Apply to Umbrella").waitFor();
+  await click("applySkip");
+  await p.getByText("Applied to Wayne").waitFor();
+  assert.equal(sentTo("Wayne").length, 1);
+  assert.equal(sentTo("Umbrella").length, 0);
+  assert.equal((await job("Umbrella")).status, "Saved");
+
+  // Closing the dialog while it is being sent still leads to the question.
+  await click("nav:Applications");
+  const until = async (test) => {
+    for (let i = 0; i < 300 && !(await test()); i++)
+      await p.waitForTimeout(100);
+    assert.ok(await test());
+  };
+  extension();
+  await add("Cyberdyne");
+  await until(() => sentTo("Cyberdyne").length);
+  await click("close");
+  assert.ok((await job("Cyberdyne")).opened);
+  await p.getByText("Check Chrome for Cyberdyne").waitFor();
+  assert.ok((await job("Cyberdyne")).opened);
+
+  // A tab that closes after Submit may have sent the application.
+  extension();
+  await add("Weyland");
+  await until(() => sentTo("Weyland").length);
+  await app.evaluate(() => globalThis.chrome.pages().at(-1).close());
+  await p.locator("dialog", { hasText: "did not confirm" }).waitFor();
+  await p.locator('[data-do="applyDone"]').waitFor();
+  assert.ok((await job("Weyland")).opened);
+  await click("close");
+
+  // A label used twice has two answers. Neither is saved, reused or sent unseen.
+  extension();
+  await add("Initrode");
+  await p.getByText("Review application to Initrode").waitFor();
+  const companies = p
+    .locator(".answer", { hasText: "Company" })
+    .locator("input");
+  await companies.nth(0).fill("Acme");
+  await companies.nth(1).fill("Globex");
+  await p.locator("dialog .primary").click();
+  await p.getByText("Applied to Initrode").waitFor();
+  const [first] = sentTo("Initrode");
+  assert.deepEqual([first.c1, first.c2], ["Acme", "Globex"]);
+  extension();
+  await add("Initech");
+  await p.getByText("Review application to Initech").waitFor();
+  assert.equal(await companies.nth(0).inputValue(), "");
+  assert.equal(await companies.nth(1).inputValue(), "");
+  await companies.nth(0).fill("Acme");
+  await companies.nth(1).fill("Globex");
+
+  // A one-off answer stays when the form comes back with a problem.
+  await p.locator("dialog [name=remember]").uncheck();
+  assert.equal(await answer("Preferred name").inputValue(), "Ray");
+  await answer("Preferred name").fill("Raymond");
+  await answer("City").fill("Springfield");
+  await p.locator("dialog .primary").click();
+  await p.getByText("Check these answers: City").waitFor();
+  assert.equal(await answer("Preferred name").inputValue(), "Raymond");
+  assert.equal(await companies.nth(1).inputValue(), "Globex");
+  assert.ok(!(await job("Initech")).opened);
+  await answer("City").selectOption("Springfield, MA");
+
+  // A file the site refuses stops the application, even when it is optional.
+  await answer("Cover letter").setInputFiles({
+    name: "letter.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("letter"),
+  });
+  await p.locator("dialog .primary").click();
+  await p.getByText("Check these answers: Cover letter").waitFor();
+  assert.equal(sentTo("Initech").length, 0);
+  await p.locator("dialog .primary").click();
+  await p.getByText("Applied to Initech").waitFor();
+  const [second] = sentTo("Initech");
+  assert.deepEqual(
+    [second.preferred, second.c, second.c1, second.c2],
+    ["Raymond", "Springfield, MA", "Acme", "Globex"],
+  );
+
+  // A password that appears on the way is for the person, in Chrome.
+  extension();
+  await add("Tyrell");
+  await p.locator("dialog", { hasText: "sign in or create" }).waitFor();
+  assert.equal(await p.locator(".answer").count(), 0);
+  assert.equal(sentTo("Tyrell").length, 0);
+  assert.ok(!(await job("Tyrell")).opened);
+  await click("close");
+
+  // A password an earlier version saved stays out of what the AI agent gets.
+  const shared = await p.evaluate(async () => {
+    const { shareable, suggestPrompt } = await import("./answers.js");
+    const saved = ["Password", "Notice period"].map((question) => ({
+      ...{ question, answer: "x", company: "" },
+    }));
+    const [, { content }] = suggestPrompt([], saved, { company: "A" }, {});
+    return [
+      saved.filter(shareable).map((a) => a.question),
+      JSON.parse(content).earlierAnswers.map((a) => a.question),
+    ];
+  });
+  assert.deepEqual(shared, [["Notice period"], ["Notice period"]]);
+
+  // When its page never opened, Continue starts the role again.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.starts = [];
+    ipcMain.removeHandler("applyStart");
+    ipcMain.handle("applyStart", (_, link) => {
+      globalThis.starts.push(link);
+      return { error: "That link did not open." };
+    });
+  });
+  extension();
+  await add("Oscorp");
+  await p.getByText("That link did not open.").waitFor();
+  await p.locator("dialog .primary").click();
+  await until(() => app.evaluate(() => globalThis.starts.length === 2));
+  await p.getByText("That link did not open.").waitFor();
+  await click("close");
+
   await click("nav:Profile");
   await click("answers");
   await p.getByText("Acme only").first().waitFor();
@@ -338,6 +515,9 @@ try {
     return current;
   });
   assert.ok(current.real.answers.length >= 6);
+  assert.ok(
+    !current.real.answers.some((a) => /company|password/i.test(a.question)),
+  );
   assert.deepEqual(errors, []);
   console.log("Apply tests passed", tmp);
 } catch (e) {

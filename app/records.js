@@ -65,6 +65,9 @@ export const lastContact = (x) =>
   ]
     .sort()
     .at(-1) ?? "";
+// What to do after applying, unless something is already planned.
+export const followUp = (x) =>
+  x.due > day() ? {} : { due: day(7), next: x.next || "Follow up" };
 export const unsent = (x) => !!x.draft?.trim() && !closed.includes(x.status);
 export const daysSince = (d) =>
   Math.round((Date.parse(day()) - Date.parse(d)) / 86400000);
@@ -312,6 +315,12 @@ export function suggested(text, list, mark = (x) => x.after) {
     used.push(x);
   }
   return { text: out + text.slice(end), used };
+}
+// "3 days ago" says more about a job posting than its date.
+export function posted(date) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date ?? "")) return date ?? "";
+  const n = Math.max(0, daysSince(date));
+  return n < 1 ? "today" : n < 2 ? "yesterday" : n + " days ago";
 }
 // Openings listed in a Find roles answer.
 export function openings(s, i) {

@@ -13,8 +13,10 @@ const {
 } = require("electron");
 const fs = require("node:fs"),
   path = require("node:path");
-const { status, ask } = require("./agents.cjs");
+const { status, ask, find } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
+const { assistant } = require("./assist.cjs");
+const { boards } = require("./boards.cjs");
 const simplify = require("./simplify.cjs");
 const { updater } = require("./updates.cjs");
 const { phones } = require("./phone.cjs");
@@ -40,6 +42,34 @@ const findChrome = () =>
         )
   ).find((file) => fs.existsSync(file));
 
+const quiet = (file, args) =>
+  new Promise((resolve) =>
+    childProcess.execFile(file, args, { windowsHide: true }, (e, out) =>
+      resolve(e ? "" : String(out)),
+    ),
+  );
+// Claude works through an extension, which only answers while Chrome is open.
+async function wakeChrome() {
+  const chrome = findChrome();
+  if (!chrome) return;
+  const running = mac
+    ? await quiet("/usr/bin/pgrep", ["-x", "Google Chrome"])
+    : /chrome\.exe/i.test(
+        await quiet(
+          path.join(process.env.SystemRoot, "System32", "tasklist.exe"),
+          ["/FI", "IMAGENAME eq chrome.exe", "/NH"],
+        ),
+      );
+  if (running) return;
+  if (mac) await quiet("/usr/bin/open", ["-g", "-b", "com.google.Chrome"]);
+  else
+    childProcess
+      .spawn(chrome, [], { detached: true, stdio: "ignore" })
+      .on("error", () => {})
+      .unref();
+  // The extension needs a moment to connect.
+  await new Promise((resolve) => setTimeout(resolve, 8000));
+}
 async function openChrome(url) {
   if (mac)
     return new Promise((resolve) => {
@@ -208,6 +238,42 @@ else
     });
     ipcMain.handle("updateReady", updates.ready);
     ipcMain.handle("updateCheck", updates.check);
+    const openJobs = boards({
+      fetch: (...args) => net.fetch(...args),
+      ...(automated && {
+        // "REAL" is for looking at the app by hand.
+        base: process.env.RAY_TEST_BOARDS?.replace(/^REAL$/, ""),
+        off: !process.env.RAY_TEST_BOARDS,
+      }),
+    });
+    ipcMain.handle("jobSearch", (_, want) => openJobs.search(want));
+    ipcMain.handle("jobLook", (_, link) => openJobs.look(link));
+    // What applying in everyday Chrome needs. Chrome keeps each extension in a
+    // folder named after it, inside every profile that has it.
+    ipcMain.handle("assistReady", () => {
+      const root = mac
+        ? path.join(
+            app.getPath("home"),
+            "Library/Application Support/Google/Chrome",
+          )
+        : path.join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/User Data");
+      let profiles = [];
+      try {
+        profiles = fs.readdirSync(root);
+      } catch {
+        // Chrome has never been opened here.
+      }
+      const has = (id) =>
+        profiles.some((p) =>
+          fs.existsSync(path.join(root, p, "Extensions", id)),
+        );
+      return {
+        claude: !!find("claude"),
+        chrome: !!findChrome(),
+        helper: has("fcoeoabgfenejglbffodgkkbkcdhcgfn"),
+        simplify: has("pbanhockgagggenencehbnadejlgchfc"),
+      };
+    });
     const applying = applier(dir, findChrome);
     app.on("before-quit", applying.close);
     const web = (link) =>
@@ -280,7 +346,7 @@ else
           }
         });
       } catch (e) {
-        return { error: e.message };
+        return { error: e.message, usage: e.usage, limit: e.limit };
       } finally {
         tasks.delete(id);
       }
@@ -293,12 +359,31 @@ else
         }),
       ),
     );
+    const assist = assistant(
+      path.join(dir, "agent-sessions"),
+      (id, progress) => {
+        if (!win.isDestroyed()) win.webContents.send("progress", id, progress);
+      },
+    );
+    app.on("before-quit", assist.close);
+    // Automated runs use a stand-in and must not open anyone's Chrome.
+    const awake =
+      (run) =>
+      async (_, ...args) => {
+        if (!automated || process.env.RAY_TEST_CHROME) await wakeChrome();
+        return run(...args);
+      };
+    ipcMain.handle("assistFind", awake(assist.find));
+    ipcMain.handle("assistFill", awake(assist.fill));
+    ipcMain.handle("assistResume", (_, id) => assist.resume(id));
+    ipcMain.handle("assistSubmit", (_, ...args) => assist.submit(...args));
+    ipcMain.handle("assistStop", (_, id) => assist.stop(id));
     ipcMain.handle("simplifyStatus", () =>
       simplify.status().catch(() => "failed"),
     );
     ipcMain.handle("simplifyConnect", (_, id) =>
       task(id, async (cwd, signal) => ({
-        status: await simplify.connect(signal),
+        status: await simplify.connect(signal, findChrome()),
       })),
     );
     ipcMain.handle("simplify", (_, step, input, config, id) =>
