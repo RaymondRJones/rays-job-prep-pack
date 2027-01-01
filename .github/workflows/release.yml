@@ -7,26 +7,13 @@ on:
     paths-ignore: ["**.md", "docs/**", LICENSE]
 permissions:
   contents: read
+# A newer push to a branch replaces the run it makes outdated. Tags always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 jobs:
-  # Tests and packaging need nothing from each other. A release waits for both.
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm audit --audit-level=moderate
-      - run: node .github/run-tests.mjs
+  # One machine for each system packages and tests. GitHub often has no Mac free,
+  # and a job that never gets one fails the run after 15 minutes.
   build:
     strategy:
       fail-fast: false
@@ -49,6 +36,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
+      - run: npm audit --audit-level=moderate
       - run: npm run package
       - run: node smoke.mjs "${{ matrix.app }}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -59,9 +47,11 @@ jobs:
           path: |
             dist/${{ matrix.file }}
             dist/smoke.png
+      # Last, so a failed test still leaves a build to try.
+      - run: node .github/run-tests.mjs
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
