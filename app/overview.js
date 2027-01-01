@@ -12,6 +12,7 @@ import {
   esc,
   heading,
   icon,
+  lock,
   options,
 } from "./dom.js";
 import { modal } from "./messages.js";
@@ -88,26 +89,26 @@ export function createOverview({ product, rates, setup }) {
   function welcome() {
     const path = [
       [
-        "nav:Profile",
-        "Add your resume",
-        "The AI tools use it to tailor their advice.",
+        "hub-connect",
+        "Connect Simplify",
+        "Opens Chrome. Fills in your resume, details and job search.",
         data.resume,
       ],
       [
         "config",
-        "Connect an AI agent",
-        "Use the Claude Code, Codex or Gemini you already have.",
+        "Check your AI agent",
+        "Claude Code fills in your applications.",
         state.config.provider,
       ],
       [
-        "agent:8",
-        "Find your first roles",
-        "Let AI search the web for openings that fit your target role.",
+        "nav:Apply",
+        "Apply to your first job",
+        "Fresh openings from companies’ own job boards.",
         false,
       ],
     ];
     const next = path.findIndex((step) => !step[3]);
-    return `<section class="welcome"><div><h1>Run your job search from one place</h1><p>Track applications and recruiter conversations, always see the next step, and get coaching from the AI agent you already use.</p><p>Everything is stored encrypted on this computer.</p>${btn("demo", "Explore sample data", "panels-top-left")}</div><div class="path"><h2>Get started</h2>${path.map(([action, title, text, done], i) => `<button type="button" data-do="${action}" class="${done ? "done" : i === next ? "next" : ""}"><i>${done ? icon("check", 12) : ""}</i><span><b>${title}</b><p>${text}</p></span>${done ? "<em>Done</em>" : icon("chevron-right")}</button>`).join("")}${btn("edit:jobs", "Or add a role yourself", "", "link")}</div></section>`;
+    return `<section class="welcome"><div><h1>Run your job search from one place</h1><p>Track applications and recruiter conversations, always see the next step, and get coaching from the AI agent you already use.</p><p>${lock()}</p>${btn("demo", "Explore sample data", "panels-top-left")}</div><div class="path"><h2>Get started</h2>${path.map(([action, title, text, done], i) => `<button type="button" data-do="${action}" class="${done ? "done" : i === next ? "next" : ""}"><i>${done ? icon("check", 12) : ""}</i><span><b>${title}</b><p>${text}</p></span>${done ? "<em>Done</em>" : icon("chevron-right")}</button>`).join("")}${btn("nav:Profile", "No Simplify? Add your resume yourself", "", "link")}</div></section>`;
   }
   function reminder(x) {
     const title = x.next || "Follow up",

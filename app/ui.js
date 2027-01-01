@@ -21,6 +21,7 @@ import {
   icon,
   land,
   link,
+  lock,
   main,
   options,
   say,
@@ -31,7 +32,16 @@ import { createHistory } from "./history.js";
 import { createHub } from "./hub.js";
 import { createKeyboard } from "./keyboard.js";
 import { createList } from "./list.js";
-import { modal, notify, output, problem, toast } from "./messages.js";
+import { createLooks } from "./looks.js";
+import {
+  closed,
+  modal,
+  notify,
+  output,
+  problem,
+  retract,
+  toast,
+} from "./messages.js";
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
@@ -43,10 +53,12 @@ import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
 import { createRuns } from "./runs.js";
+import { createSent } from "./sent.js";
 import { createSettings } from "./settings.js";
 import {
   commit,
   drawn,
+  go,
   notices,
   pages,
   render,
@@ -71,6 +83,7 @@ import { createSubmitted } from "./submitted.js";
 import { createSuggestions } from "./suggestions.js";
 import { createTools } from "./tools.js";
 import { createUpdates } from "./updates.js";
+import { createUsage } from "./usage.js";
 import version from "./vendor/version.js";
 dialog.onclose = () => {
   // Show or clear the "Unsaved edits" mark left by a closed editor.
@@ -84,7 +97,11 @@ dialog.onclose = () => {
   if (draft && Object.keys(drafts()).some((name) => name.startsWith(draft)))
     notify("Draft kept. Open it again to finish or discard it.");
 };
+const looks = createLooks({ render });
+const usage = createUsage({ esc, modal, save, prefs: () => state.prefs });
+const sent = createSent({ esc, btn, ago, modal, data: () => data });
 const product = createViews({
+  sent,
   esc,
   icon,
   btn,
@@ -102,6 +119,7 @@ const product = createViews({
   isAbout: (s, k, x) => isAbout(s, k, x),
   sessionRow: (s) => sessionRow(s),
   known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
+  look: (url) => looks.status(url),
   how: (x) => rates.note(x),
 });
 const rates = createRates({
@@ -142,8 +160,14 @@ const applying = createApply({
   getData: () => data,
   getConfig: () => state.config,
   update,
+  count: usage.count,
 });
 const assist = createAssist({
+  lock,
+  problem,
+  manual: (ids) => hub.manual(ids),
+  count: usage.count,
+  local: () => state.prefs,
   esc,
   icon,
   btn,
@@ -151,9 +175,10 @@ const assist = createAssist({
   modal,
   toast,
   notify,
+  retract,
   save,
   render,
-  close: () => dialog.close(),
+  close: closed,
   link: (v) => link("jobs", v),
   page: () => page,
   data: () => data,
@@ -162,7 +187,11 @@ const assist = createAssist({
   asked: (id) => asked(id),
 });
 const hub = createHub({
+  count: usage.count,
   assist,
+  open: (page) => go(page),
+  useClaude: () =>
+    (state.config = { provider: "Claude Code", model: "claude-sonnet-5-5" }),
   esc,
   icon,
   btn,
@@ -181,7 +210,7 @@ const hub = createHub({
   applying,
   demo,
   prefs,
-  close: () => dialog.close(),
+  close: closed,
   dismiss: (x) => dismissRole(x),
   everyday: (id) => everyday(id),
   link: (v) => link("jobs", v),
@@ -193,7 +222,7 @@ document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.job) hub.pick(el.dataset.job, el.checked);
 });
-const { nextStep, configure } = createAgent();
+const { nextStep, configure } = createAgent(usage);
 const { drawSheets, paper, linkedinHelp, upload, keepFile, openLinkedin } =
   createDocuments({ product });
 const { profileFields, unsavedProfile, profile, profileState } = createProfile({
@@ -214,8 +243,15 @@ const { generate, openSession } = createRuns({
   configure,
   progress,
   redraw,
+  usage,
 });
-createSuggestions({ product });
+createSuggestions({
+  product,
+  apply: (ids) => {
+    go("Apply");
+    assist.begin(ids);
+  },
+});
 const stories = createStories({ configure, generate });
 const { markdown, conversation, enhance } = createConversation({
   configure,
@@ -248,6 +284,7 @@ const { change, dismissRole } = createChanges({
 });
 const { edit, keep } = createEditor({ rates, sessionRow, show, start, write });
 const { everyday, asked } = createSubmitted({
+  assist,
   applying,
   change,
   edit,
@@ -284,12 +321,20 @@ const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
 on(assist.actions);
+on(sent.actions);
+on(usage.actions);
 on(rates.actions);
 on({
   update: (k) => updates.act(k),
   report: (k) => report.act(k, session),
 });
 notices.push(() => (page === "Overview" ? updates.notice() : ""));
+notices.push(() => {
+  const n = page === "Overview" && assist.waiting().length;
+  return n
+    ? `<div class="notice">${n === 1 ? "1 application is" : n + " applications are"} waiting to be filled in.${btn("nav:Apply", "Open Apply")}</div>`
+    : "";
+});
 Object.assign(pages, {
   Overview: overview,
   Apply: hub.page,

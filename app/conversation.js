@@ -16,6 +16,7 @@ import {
   shortcut,
 } from "./dom.js";
 import { modal, problem, toast } from "./messages.js";
+import { tokens } from "./usage.js";
 import {
   agentName,
   changed,
@@ -23,6 +24,7 @@ import {
   draftName,
   drafts,
   keepDraft,
+  paused,
   queue,
   reviewing,
   running,
@@ -91,7 +93,9 @@ export function createConversation({
     return (
       heading(
         s.title,
-        sessionAgent(s) + " · " + ago(s.date),
+        [sessionAgent(s), ago(s.date), s.usage && tokens(s.usage)]
+          .filter(Boolean)
+          .join(" · "),
         busy
           ? btn("stop", "Stop", "square")
           : btn("delete:history:" + s.id, "Delete", "trash", "danger"),
@@ -110,7 +114,9 @@ export function createConversation({
         )
         .join("") +
       (queued
-        ? '<div class="pending" role="status"><span class="spin"></span><div><b>Queued</b><p>This starts when the sessions before it finish. Keep RayJobPrep open.</p></div></div>'
+        ? paused
+          ? '<div class="pending" role="status"><div><b>Paused</b><p>Choose Continue now above to start the waiting sessions.</p></div></div>'
+          : '<div class="pending" role="status"><span class="spin"></span><div><b>Queued</b><p>This starts when the sessions before it finish. Keep RayJobPrep open.</p></div></div>'
         : busy
           ? progress.view(s, running.get(s.id))
           : s.error

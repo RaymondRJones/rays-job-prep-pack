@@ -13,7 +13,7 @@ import {
   state,
 } from "./state.js";
 
-export function createAgent() {
+export function createAgent({ count }) {
   function nextStep() {
     if (!starting()) return;
     if (!data.resume.trim()) return page === "Profile" || go("Profile");
@@ -97,6 +97,7 @@ export function createAgent() {
         { role: "system", content: "This is a connectivity check." },
         { role: "user", content: "Reply with OK." },
       ]);
+      count("Connection test", provider, answer);
       status.textContent = answer.error
         ? "Connection failed. " + answer.error.slice(0, 300)
         : agentName(config) + " responded successfully.";

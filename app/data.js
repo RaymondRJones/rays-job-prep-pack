@@ -103,7 +103,7 @@ export const agents = [
     "Search the web for openings that fit your target role.",
     "Location and preferences",
     "Find roles",
-    "Use web search to find up to 15 current job openings for the target role and preferences. Start with one sentence on what you searched for. Then a table with exactly these columns: Role, Company, Location, Pay, Posted, Link, Why it fits. One row per opening, best fit first. Link is the full address of that one posting, copied exactly from a search result. Never build or guess an address. Prefer the employer's own careers page, then Greenhouse, Lever or Ashby, then job boards. Leave out openings that look closed or have no link of their own. Write Unknown for a location, pay or date the source does not state. If you find fewer than 15, list fewer. Finish with one sentence on how to widen or narrow the search.",
+    "Use web search to find up to 15 current job openings for the target role and preferences. Start with one sentence on what you searched for. Then a table with exactly these columns: Role, Company, Location, Pay, Posted, Link, Why it fits. One row per opening, best fit first. Link is the full address of that one posting, copied exactly from a search result. Never build or guess an address. Prefer the employer's own careers page, then Greenhouse, Lever or Ashby, then job boards. Include only openings posted in the last 30 days, or that the page itself shows as open now. Leave out openings that look closed, are older or have no link of their own. Write Unknown for a location, pay or date the source does not state. If you find fewer than 15, list fewer. Finish with one sentence on how to widen or narrow the search.",
   ],
   [
     "Story coach",

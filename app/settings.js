@@ -63,7 +63,7 @@ export function createSettings({ report, updates }) {
   function confirmRestore(v) {
     validateBackup(v);
     if (running.size || queue.length)
-      return problem("Finish running sessions first.");
+      return problem("Finish or cancel the sessions in History first.");
     modal(
       "Replace personal workspace?",
       "<p>This replaces your records, profile, drafts and history. RayJobPrep will save one encrypted undo copy on this computer. Your current agent stays selected. You will be asked before sharing any restored chat.</p>",

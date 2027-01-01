@@ -77,19 +77,19 @@ Rounds 1 to 4 were not scored on their own. A few small defects from the final r
 
 | | Before | After |
 | --- | --- | --- |
-| Overview | ![Before](docs/ux/before/overview.png) | ![After](docs/ux/after/overview.png) |
-| Applications, 225 records | ![Before](docs/ux/before/applications.png) | ![After](docs/ux/after/applications.png) |
-| Outreach | ![Before](docs/ux/before/outreach.png) | ![After](docs/ux/after/outreach.png) |
-| AI tools | ![Before](docs/ux/before/ai-tools.png) | ![After](docs/ux/after/ai-tools.png) |
-| Resume checker | ![Before](docs/ux/before/resume-checker.png) | ![After](docs/ux/after/resume-checker.png) |
-| Conversation | ![Before](docs/ux/before/conversation.png) | ![After](docs/ux/after/conversation.png) |
-| History | ![Before](docs/ux/before/history.png) | ![After](docs/ux/after/history.png) |
-| Profile | ![Before](docs/ux/before/profile.png) | ![After](docs/ux/after/profile.png) |
-| Record | ![Before](docs/ux/before/record.png) | ![After](docs/ux/after/record.png) |
-| First run | ![Before](docs/ux/before/first-run.png) | ![After](docs/ux/after/first-run.png) |
-| 390px wide | ![Before](docs/ux/before/overview-narrow.png) | ![After](docs/ux/after/overview-narrow.png) |
+| Overview | ![Before](../ux/before/overview.png) | ![After](../ux/after/overview.png) |
+| Applications, 225 records | ![Before](../ux/before/applications.png) | ![After](../ux/after/applications.png) |
+| Outreach | ![Before](../ux/before/outreach.png) | ![After](../ux/after/outreach.png) |
+| AI tools | ![Before](../ux/before/ai-tools.png) | ![After](../ux/after/ai-tools.png) |
+| Resume checker | ![Before](../ux/before/resume-checker.png) | ![After](../ux/after/resume-checker.png) |
+| Conversation | ![Before](../ux/before/conversation.png) | ![After](../ux/after/conversation.png) |
+| History | ![Before](../ux/before/history.png) | ![After](../ux/after/history.png) |
+| Profile | ![Before](../ux/before/profile.png) | ![After](../ux/after/profile.png) |
+| Record | ![Before](../ux/before/record.png) | ![After](../ux/after/record.png) |
+| First run | ![Before](../ux/before/first-run.png) | ![After](../ux/after/first-run.png) |
+| 390px wide | ![Before](../ux/before/overview-narrow.png) | ![After](../ux/after/overview-narrow.png) |
 
-More states are in [docs/ux/states](docs/ux/states).
+More states are in [docs/ux/states](../ux/states).
 
 ## 5. User journeys
 
@@ -130,7 +130,7 @@ Clicks are counted from the code, and a menu counts as two. Typing is excluded. 
 - **Moving to Applied or Sent sets today's date,** because Activity counts by date.
 - **A rewrite must match one whole bullet exactly once.** Anything looser could change the wrong job. Otherwise the app offers Copy.
 - **No AI tools on Overview.** Three of six reviewers called them a duplicate of the next page. Later reviewers noted this makes them a little harder to find.
-- **Dark only.** See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+- **Dark only.** See [DESIGN_SYSTEM.md](../../DESIGN_SYSTEM.md).
 
 ## 9. Remaining weaknesses
 
