@@ -1,4 +1,5 @@
-// The Local data dialog: backups, restoring and notifications.
+// The Local data dialog: backups, restoring, notifications, update checks and
+// problem reports.
 import { on } from "./actions.js";
 import { validateBackup } from "./backup.js";
 import { btn, dialog, icon } from "./dom.js";
@@ -14,7 +15,7 @@ import {
   state,
 } from "./state.js";
 
-export function createSettings() {
+export function createSettings({ report, updates }) {
   function backup() {
     const row = (title, text, control) =>
       `<section class="setting"><div><h3>${title}</h3><p>${text}</p></div>${control}</section>`;
@@ -48,6 +49,8 @@ export function createSettings() {
           "While RayJobPrep is open behind other windows: due next steps once a day, and finished AI sessions. Names are never shown.",
           `<label class="check"><input type="checkbox" id="reminders" ${state.prefs.reminders === false ? "" : "checked"}>On</label>`,
         ) +
+        updates.setting(row) +
+        report.setting(row) +
         (demo()
           ? ""
           : row(

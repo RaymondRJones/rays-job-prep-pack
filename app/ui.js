@@ -21,6 +21,7 @@ import {
   land,
   link,
   options,
+  say,
 } from "./dom.js";
 import { createEditor } from "./editor.js";
 import { dupes, statuses } from "./filters.js";
@@ -35,12 +36,14 @@ import { createPalette } from "./palette.js";
 import { createViews } from "./product.js";
 import { createProfile } from "./profile.js";
 import { createReminders } from "./reminders.js";
+import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
 import { createRuns } from "./runs.js";
 import { createSettings } from "./settings.js";
 import {
   commit,
   drawn,
+  notices,
   pages,
   render,
   settled,
@@ -62,6 +65,8 @@ import {
 import { createSubmitted } from "./submitted.js";
 import { createSuggestions } from "./suggestions.js";
 import { createTools } from "./tools.js";
+import { createUpdates } from "./updates.js";
+import version from "./vendor/version.js";
 dialog.onclose = () => {
   // Show or clear the "Unsaved edits" mark left by a closed editor.
   if (!dialog.open && dialog.className === "sheet" && $(".list .line"))
@@ -189,10 +194,39 @@ const { change, dismissRole } = createChanges({
 const { edit, keep } = createEditor({ sessionRow, show, start, write });
 createSubmitted({ applying, change, edit, keep });
 createOutreach({ change, edit, show, write });
-createSettings();
+const updates = createUpdates({
+  esc,
+  icon,
+  btn,
+  action,
+  version,
+  problem,
+  say,
+  save,
+  render,
+  page: () => page,
+  prefs: () => state.prefs,
+});
+const report = createReport({
+  esc,
+  btn,
+  version,
+  modal,
+  toast,
+  notify,
+  problem,
+  close: () => dialog.close(),
+  config: () => state.config,
+});
+createSettings({ report, updates });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
+on({
+  update: (k) => updates.act(k),
+  report: (k) => report.act(k, session),
+});
+notices.push(() => (page === "Overview" ? updates.notice() : ""));
 Object.assign(pages, {
   Overview: overview,
   Apply: hub.page,
@@ -205,3 +239,4 @@ Object.assign(pages, {
 drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);
 render();
+updates.start();

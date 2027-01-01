@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("api", {
+  system: process.platform + " " + process.getSystemVersion(),
   flush: (data) => ipcRenderer.sendSync("flush", data),
   ...Object.fromEntries(
     [
@@ -15,6 +16,8 @@ contextBridge.exposeInMainWorld("api", {
       "model",
       "cancel",
       "notify",
+      "updateReady",
+      "updateCheck",
       "applyInstalled",
       "applySetup",
       "applyStart",

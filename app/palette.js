@@ -23,6 +23,7 @@ export function createPalette() {
     ["linkedin", "Open my LinkedIn", "external-link"],
     ["config", "Choose AI agent", "cpu"],
     ["backup", "Local data and backups", "database"],
+    ["report", "Report a problem", "bug"],
     [
       "demo",
       demo() ? "Exit sample data" : "Open sample data",

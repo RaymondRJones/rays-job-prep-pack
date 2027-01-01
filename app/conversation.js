@@ -142,7 +142,7 @@ export function createConversation({
           : /sign|log ?in|auth|credential|401/i.test(s.error)
             ? "Your agent may be signed out. Choose Change agent for the sign-in command."
             : "";
-    return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}</div></section>`;
+    return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}${help ? "" : btn("report:session", "Report a problem", "bug")}</div></section>`;
   }
   function enhance() {
     if (!session) return;

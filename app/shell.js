@@ -86,6 +86,8 @@ export function hold(root) {
 }
 // Each page's name and the function that returns its markup.
 export const pages = {};
+// Functions that return a notice to show above the page, or "".
+export const notices = [];
 // What runs after a page is drawn, before and after focus is put back.
 export const drawn = [],
   settled = [];
@@ -101,6 +103,7 @@ export function render() {
         btn("demo", "Exit sample") +
         "</div>"
       : "") +
+    notices.map((show) => show()).join("") +
     pages[page]();
   for (const run of drawn) run();
   restore();

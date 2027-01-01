@@ -4,7 +4,7 @@
   "description": "Local job search tracker and interview coach",
   "main": "app/main.cjs",
   "scripts": {
-    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs",
+    "test": "node build.mjs && node test.mjs && node apply.test.mjs && node simplify.test.mjs && node updates.test.mjs",
     "start": "node build.mjs && electron .",
     "package": "node build.mjs --package",
     "package:signed": "node build.mjs --package --sign"
