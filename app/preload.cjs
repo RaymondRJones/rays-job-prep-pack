@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld("api", {
       "agents",
       "model",
       "cancel",
+      "notify",
+      "applyInstalled",
+      "applySetup",
+      "applyStart",
+      "applyResume",
+      "applyFill",
     ].map((key) => [key, (...args) => ipcRenderer.invoke(key, ...args)]),
   ),
 });

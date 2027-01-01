@@ -2,39 +2,67 @@
 
 A Windows and Mac desktop workspace for job applications, recruiter outreach and interview practice. Inspired by [Ray's Job Prep Package](https://github.com/RaymondRJones/rays-job-prep-package).
 
-## [Download v1.0.0-alpha.1](https://github.com/RaymondRJones/rays-job-prep-pack/releases/tag/v1.0.0-alpha.1)
+## [Download v1.0.0-alpha.2](https://github.com/RaymondRJones/rays-job-prep-pack/releases/tag/v1.0.0-alpha.2)
 
-This is the first public alpha. Back up existing data before upgrading.
+This is a public alpha. Back up existing data before upgrading.
 
-- **[Windows](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Windows-x64.zip)** (64-bit)
-- **[Mac](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.1/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
+- **[Windows](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.2/RayJobPrep-Windows-x64.zip)** (64-bit)
+- **[Mac](https://github.com/RaymondRJones/rays-job-prep-pack/releases/download/v1.0.0-alpha.2/RayJobPrep-Mac.dmg)** (Apple silicon and Intel)
 
 **Windows:** Extract the entire ZIP to a folder, then open **RayJobPrep.exe** in it. Keep the supporting files alongside it. The app has no publisher certificate yet, so Windows may warn you. Verify the source and checksum before choosing **More info** and **Run anyway** if offered.
 
 **Mac:** Open the DMG and drag **RayJobPrep** to **Applications**. The app is not notarized by Apple yet, so macOS may block first launch. After verifying the download, see **System Settings > Privacy & Security > Open Anyway**. macOS may also ask to use your keychain, which holds the key that encrypts your data.
 
-Then choose **Try sample data** for a separate example workspace, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
+Then choose **Explore sample data** for a separate example workspace with a finished resume review, or add your first application. Use **Profile** to save your target role, resume and LinkedIn text. Review imported text for layout errors. Scanned PDFs need OCR elsewhere.
 
-Applications exclude saved roles. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Clear the date when done. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it, including in an application or outreach record you close early. Records with a web link show a button that opens it in your browser.
+New roles start as **Saved**. Applications exclude saved roles and roles you dismissed before applying. Outreach excludes drafts. Interview and offer totals count every role that got that far, including ones later rejected. Activity uses the date on each record, so update the date when sending a draft or applying to a saved role. Set a next step date to show an item under **Up next**. Rejected, withdrawn and closed records drop off that list. Text you have not saved yet is kept until you submit it, including in an application or contact you close early. Records with a web link show a button that opens it in your browser.
+
+Choose a record to see its details beside the list: next step, pay, location, linked contacts, AI sessions and a timeline of status changes and notes. The timeline starts when you first use this version, and older records keep only their known date. Switch between **Table** and **Board** above the list. A copy icon marks possible duplicates. Each page remembers its view, filter and sorting.
+
+While RayJobPrep is open behind other windows, it shows a desktop notification once a day when next steps are due, and when an AI session finishes. Notifications never include names. Turn them off in **Local data**.
+
+In **Outreach**, link a contact to an application and keep a message draft. Copy the draft, send it yourself, then choose **Mark as sent** to add it to the contact history and set a follow-up.
+
+**Up next** lists what is due today, then what is late. **Done** clears the next step and adds a line to that record's timeline. The clock button moves it to tomorrow.
+
+In **Applications** and **Outreach**, change a status from the row itself, select a column title to sort, or tick several rows (hold Shift for a range) to change or delete them together. Moving a saved role to Applied, or a draft to Sent, sets its date to today. Each change offers **Undo** for a few seconds.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+K | Search records, sessions and commands |
+| Ctrl+N | Add an application or contact |
+| Ctrl+F | Search the current list |
+| Ctrl+Enter | Save or send from a text box |
+| Ctrl and +, - or 0 | Zoom |
+| J, K | Move through a list |
+| E | Edit the record in focus |
+| X | Dismiss a saved role |
+| Escape | Close the details |
+
+Use Command instead of Ctrl on a Mac. The window can be made narrow enough to sit beside your browser while you apply.
 
 ## Apply with Simplify Copilot
 
-1. Install [Simplify Copilot](https://simplify.jobs/copilot) in Google Chrome, sign in and complete your Simplify profile.
-2. In **Applications**, add or edit a role. Choose **Saved** for a job you haven't applied to yet. Paste the full posting or application URL into **Job link**.
-3. Choose **Open in Chrome for Simplify**. If Chrome offers several profiles, choose the one with Copilot enabled. Follow the posting's Apply link if needed. On supported forms, use Copilot to autofill, check every answer and attachment, then submit in Chrome.
-4. Once the employer confirms submission, return to RayJobPrep, choose **Applied**, set the application date and save.
+1. In **Applications**, add a role with its posting or application URL in **Job link**. New roles start as **Saved**.
+2. Choose **Apply with Simplify**. The first time, choose **Open setup in Chrome**, add [Simplify Copilot](https://simplify.jobs/copilot) and sign in. RayJobPrep uses its own Chrome profile because Chrome does not let other apps control your everyday one.
+3. RayJobPrep opens the application, starts Simplify's autofill and lists every answer for review. A connected AI agent suggests answers to remaining required questions from your resume and earlier answers.
+4. Check each answer, then choose **Approve & submit**, or fill in the form and submit it yourself in Chrome. The role becomes **Applied** only when the employer's page confirms it, or when you choose **I submitted it**.
 
-Opening a link leaves the form open and does not save changes. RayJobPrep passes only the URL to Chrome. It cannot detect Copilot or confirm submission. On Windows, if Chrome is installed outside the standard locations, copy the link into Chrome manually. **Open** still uses your default browser.
+Approved answers are saved for next time. Answers to open-ended or company-specific questions are reused only for the same company. Edit or clear them in **Profile > Saved answers**. Personal questions, such as gender, ethnicity, disability and pronouns, and consent boxes are never sent to the AI agent.
+
+**Submit without asking** is off by default. When on, RayJobPrep submits without a review only if every filled-in answer matches one you approved before and nothing required is missing. Sign-ins, human checks and forms it cannot read are left to you in Chrome.
+
+On Simplify's first data collection question, RayJobPrep chooses **Essentials only**. It works without Simplify too, using only saved and suggested answers. **Open in my everyday Chrome instead** just opens the link and saves the role. If the app cannot confirm a submission, **Overview** keeps asking **Did you submit?** until you answer.
 
 ## Connect an AI agent
 
 Tracking works without an agent. AI tools run one of these command-line agents, installed on your computer and signed in with your own account:
 
-| Agent | Install | Sign in |
-| --- | --- | --- |
-| Claude Code | `irm https://claude.ai/install.ps1 \| iex` (Windows), `curl -fsSL https://claude.ai/install.sh \| bash` (Mac) | `claude auth login` |
-| Codex | `npm install -g @openai/codex` | `codex login` |
-| Gemini | `npm install -g @google/gemini-cli` | Set `GEMINI_API_KEY`, or run `gemini` |
+| Agent       | Install                                                                                                       | Sign in                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Claude Code | `irm https://claude.ai/install.ps1 \| iex` (Windows), `curl -fsSL https://claude.ai/install.sh \| bash` (Mac) | `claude auth login`                   |
+| Codex       | `npm install -g @openai/codex`                                                                                | `codex login`                         |
+| Gemini      | `npm install -g @google/gemini-cli`                                                                           | Set `GEMINI_API_KEY`, or run `gemini` |
 
 Select **Connect agent**, choose a configured agent, pick a model and click **Use agent**. **Default** leaves the choice to the agent. **Test connection** sends one short check through the selected CLI without adding your profile or chat history. It counts toward provider usage and does not save a chat in RayJobPrep. A configured agent can still have an expired login or exhausted quota.
 
@@ -42,21 +70,21 @@ New sessions use the selected agent. Existing sessions keep theirs unless you re
 
 Your CLI handles authentication. RayJobPrep passes provider-specific authentication variables to that CLI. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, web, image and file reading tools turned off, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 
-Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. Verify every suggestion before using it. The app does not send outreach, submit applications or access LinkedIn.
+Open **AI tools** to review a resume or LinkedIn profile, draft outreach, prepare for a screen, compare your resume with one job, practice a mock interview or review a system design transcript. Choose an application to include its role and notes. Before you start, the form lists exactly what will be sent and shows the tool's instructions. Ask the mock interviewer to finish for a debrief. Sessions can run concurrently and appear under **History**. To compare several roles with your resume, select them in **Applications** and choose **Compare with resume**. They run one at a time, up to 25 in one go, while RayJobPrep stays open. If one fails, the rest are not sent. Each role is one request on your plan. **Role match** lists what a job asks for and the evidence in your resume, and marks quotes that are not really in it. Resume and LinkedIn rewrites appear as changes you can accept, edit or dismiss. Accepting one updates your saved profile, not LinkedIn or a file. It asks you to replace every [bracketed] question first, and the original text must appear once in your profile. Verify every suggestion before using it. These tools do not send outreach, submit applications or access LinkedIn.
 
 ## Data and privacy
 
 On first launch this version automatically encrypts the workspace and recovery copy with Electron safeStorage. Windows uses account protection and keeps the files in `%APPDATA%\Ray Prep`. A Mac uses a keychain key and keeps them in `~/Library/Application Support/RayJobPrep`. Close older versions before upgrading. Older builds cannot read the upgraded files. This protects files at rest. Other programs running as you can still access your data. Old exports and previously quarantined files may still contain readable data.
 
-Under **Local data**, choose **Export encrypted backup** for recovery on this computer with the same account. To change computers, export unencrypted JSON first, transfer it securely, and remove the portable file when finished. Both formats include drafts and history. Restoring a trusted backup replaces personal data after confirmation and keeps your current agent selected. **Undo last restore** reopens the encrypted copy saved immediately before the last restore. This copy includes unsaved drafts and is replaced on the next restore or undo. Sample data is excluded. Deleting a record can leave copies in old sessions, recovery files and exports.
+Under **Local data**, choose **Export encrypted backup** for recovery on this computer with the same account. To change computers, export unencrypted JSON first, transfer it securely, and remove the portable file when finished. Both formats include drafts and history, but not view and filter settings. Backups made by this version contain new fields, so older versions cannot restore them. Restoring a trusted backup replaces personal data after confirmation and keeps your current agent selected. **Undo last restore** reopens the encrypted copy saved immediately before the last restore. This copy includes unsaved drafts and is replaced on the next restore or undo. Sample data is excluded. You can undo a deletion for 20 seconds. Deleted records can remain in old sessions, recovery files and exports.
 
 The app limits document imports to 12 MB and 500,000 characters, PDFs to 100 pages, backups to 64 MiB and agent output to 4 MiB per request. CLI processes receive selected runtime variables and provider-specific authentication variables. Custom proxy and provider overrides may require configuration in the CLI itself. Gemini cache cleanup targets newly created directories for the current run. A crash or CLI update may leave copies behind.
 
-Opening a job link shares the URL with your browser. Each AI session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
+Opening a job link shares the URL with your browser. Applying sends your approved answers and resume to the employer's site, and Simplify handles data under its own terms. Saved answers are encrypted with the workspace and included in backups. The application Chrome profile, with its sign-ins, is in the `chrome-profile` folder beside the workspace and is not in backups. When questions need suggestions, your AI agent receives those questions, the job, your target role, resume and earlier answers, without saved contact or personal answers. Each AI session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. The agent choice is shared with the sample workspace.
 
 ## Build from source
 
-Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. A version tag matching the package version builds, tests and publishes both on GitHub. Tags with a prerelease suffix publish as prereleases.
+Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. It also applies to a local test form, which needs Google Chrome. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. A version tag matching the package version builds, tests and publishes both on GitHub. Tags with a prerelease suffix publish as prereleases.
 
 ### Signing a Windows build
 

@@ -3,6 +3,7 @@ const {
   BrowserWindow,
   ipcMain,
   Menu,
+  Notification,
   dialog,
   nativeTheme,
   shell,
@@ -10,9 +11,27 @@ const {
 const fs = require("node:fs"),
   path = require("node:path");
 const { status, ask } = require("./agents.cjs");
+const { applier } = require("./apply.cjs");
 const childProcess = require("node:child_process");
 
 const mac = process.platform === "darwin";
+
+const findChrome = () =>
+  (mac
+    ? ["/Applications", path.join(app.getPath("home"), "Applications")].map(
+        (base) =>
+          path.join(base, "Google Chrome.app/Contents/MacOS/Google Chrome"),
+      )
+    : [
+        process.env.LOCALAPPDATA,
+        process.env.ProgramFiles,
+        process.env["ProgramFiles(x86)"],
+      ]
+        .filter(Boolean)
+        .map((base) =>
+          path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
+        )
+  ).find((file) => fs.existsSync(file));
 
 async function openChrome(url) {
   if (mac)
@@ -24,16 +43,7 @@ async function openChrome(url) {
         .once("error", () => resolve("failed"))
         .once("close", (code) => resolve(code === 0 || "missing"));
     });
-  const chrome = [
-    process.env.LOCALAPPDATA,
-    process.env.ProgramFiles,
-    process.env["ProgramFiles(x86)"],
-  ]
-    .filter(Boolean)
-    .map((base) =>
-      path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
-    )
-    .find((file) => fs.existsSync(file));
+  const chrome = findChrome();
   if (!chrome) return "missing";
   try {
     // Let Chrome select its normal profile so installed extensions are available.
@@ -83,8 +93,9 @@ else
     const win = new BrowserWindow({
       width: 1340,
       height: 880,
-      minWidth: 990,
-      minHeight: 680,
+      // Narrow enough to sit beside the browser while applying.
+      minWidth: 400,
+      minHeight: 560,
       icon: path.join(__dirname, "icon.ico"),
       backgroundColor: "#07080a",
       webPreferences: {
@@ -98,10 +109,28 @@ else
         ? Menu.buildFromTemplate([
             { role: "appMenu" },
             { role: "editMenu" },
+            {
+              label: "View",
+              submenu: [
+                { role: "resetZoom" },
+                { role: "zoomIn" },
+                { role: "zoomOut" },
+              ],
+            },
             { role: "windowMenu" },
           ])
         : null,
     );
+    // Zoom shortcuts normally come from the menu, which Windows does not have.
+    if (!mac)
+      win.webContents.on("before-input-event", (event, input) => {
+        if (input.type !== "keyDown" || !input.control || input.alt) return;
+        const step = { "=": 0.5, "+": 0.5, "-": -0.5 }[input.key];
+        if (!step && input.key !== "0") return;
+        const level = step ? win.webContents.getZoomLevel() + step : 0;
+        win.webContents.setZoomLevel(Math.min(4, Math.max(-2, level)));
+        event.preventDefault();
+      });
     app.on("second-instance", () => {
       win.restore();
       win.focus();
@@ -160,7 +189,47 @@ else
         () => "failed",
       );
     });
+    const applying = applier(dir, findChrome);
+    app.on("before-quit", applying.close);
+    const web = (link) =>
+      ["https:", "http:"].includes(
+        URL.canParse(link) ? new URL(link).protocol : "",
+      );
+    ipcMain.handle("applyInstalled", () => applying.installed());
+    ipcMain.handle("applySetup", () => applying.setup());
+    ipcMain.handle("applyStart", (_, link) =>
+      web(link)
+        ? applying.start(link)
+        : { error: "Add a full job link that starts with https://" },
+    );
+    ipcMain.handle("applyResume", () => applying.resume());
+    ipcMain.handle("applyFill", (_, answers, files, submit) =>
+      applying.fill(answers, files, submit === true),
+    );
     ipcMain.handle("cancel", (_, id) => tasks.get(id)?.abort());
+    // Only for news that arrives while another window is in front.
+    let notification;
+    ipcMain.handle("notify", (_, text) => {
+      if (
+        typeof text !== "string" ||
+        win.isFocused() ||
+        !Notification.isSupported()
+      )
+        return false;
+      notification?.close();
+      notification = new Notification({
+        title: "RayJobPrep",
+        body: text.slice(0, 200),
+      });
+      notification.on("click", () => {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+      });
+      notification.show();
+      win.flashFrame(true);
+      return true;
+    });
     ipcMain.handle("agents", status);
     ipcMain.handle("model", async (_, config, id, messages) => {
       // A renderer ID is only a cancellation handle. Never use it as a path.

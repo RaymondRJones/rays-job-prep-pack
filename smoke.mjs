@@ -24,7 +24,7 @@ try {
   }
   assert.ok(browser, "The packaged app did not start.");
   const page = browser.contexts()[0].pages()[0];
-  await page.waitForSelector(".stats");
+  await page.waitForSelector("nav .active");
   assert.equal(await page.title(), "RayJobPrep");
   const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
   assert.equal(await page.locator(".version").innerText(), "v" + version);
