@@ -6,6 +6,7 @@ const {
   Notification,
   dialog,
   nativeTheme,
+  net,
   shell,
 } = require("electron");
 const fs = require("node:fs"),
@@ -13,6 +14,7 @@ const fs = require("node:fs"),
 const { status, ask } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
 const simplify = require("./simplify.cjs");
+const { updater } = require("./updates.cjs");
 const childProcess = require("node:child_process");
 
 const mac = process.platform === "darwin";
@@ -192,6 +194,16 @@ else
         () => "failed",
       );
     });
+    // Automated runs never contact GitHub. They can name a stand-in instead.
+    const automated = app.commandLine.hasSwitch("use-mock-keychain");
+    const updates = updater({
+      fetch: (...args) => net.fetch(...args),
+      version: app.getVersion(),
+      online: () => automated || net.isOnline(),
+      ...(automated && { url: process.env.RAY_TEST_RELEASES ?? "" }),
+    });
+    ipcMain.handle("updateReady", updates.ready);
+    ipcMain.handle("updateCheck", updates.check);
     const applying = applier(dir, findChrome);
     app.on("before-quit", applying.close);
     const web = (link) =>

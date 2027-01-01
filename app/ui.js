@@ -38,6 +38,8 @@ import {
 } from "./records.js";
 import { createViews } from "./product.js";
 import { createResearch, facts } from "./research.js";
+import { createReport } from "./report.js";
+import { createUpdates } from "./updates.js";
 import { linkedinUrl, readable, readFile } from "./resume.js";
 const $ = (s) => document.querySelector(s);
 const main = $("main"),
@@ -337,6 +339,7 @@ function render() {
         btn("demo", "Exit sample") +
         "</div>"
       : "") +
+    (page === "Overview" ? updates.notice() : "") +
     {
       Overview: overview,
       Apply: () => hub.page(),
@@ -1314,6 +1317,7 @@ const commands = () => [
   ["linkedin", "Open my LinkedIn", "external-link"],
   ["config", "Choose AI agent", "cpu"],
   ["backup", "Local data and backups", "database"],
+  ["report", "Report a problem", "bug"],
   ["demo", demo() ? "Exit sample data" : "Open sample data", "panels-top-left"],
 ];
 function results(text) {
@@ -1852,7 +1856,7 @@ function failure(s) {
         : /sign|log ?in|auth|credential|401/i.test(s.error)
           ? "Your agent may be signed out. Choose Change agent for the sign-in command."
           : "";
-  return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}</div></section>`;
+  return `<section class="failed"><b>${stopped ? "Stopped" : interrupted ? "Interrupted" : esc(s.config.provider || "The agent") + " could not finish"}</b>${stopped || interrupted ? "" : `<pre>${esc(s.error)}</pre>`}<p>${help} Your text is saved, so you can try again.</p><div class="quick">${btn("retry", state.config.provider ? "Try again with " + state.config.provider : "Try again", "refresh-cw")}${btn("config", "Change agent", "cpu")}${help ? "" : btn("report:session", "Report a problem", "bug")}</div></section>`;
 }
 function tick() {
   for (const el of document.querySelectorAll("[data-since]")) {
@@ -2329,6 +2333,8 @@ function backup() {
         "While RayJobPrep is open behind other windows: due next steps once a day, and finished AI sessions. Names are never shown.",
         `<label class="check"><input type="checkbox" id="reminders" ${state.prefs.reminders === false ? "" : "checked"}>On</label>`,
       ) +
+      updates.setting(row) +
+      report.setting(row) +
       (demo()
         ? ""
         : row(
@@ -2432,6 +2438,30 @@ const hub = createHub({
   link: (v) => link("jobs", v),
   page: () => page,
   data: () => data,
+  config: () => state.config,
+});
+const updates = createUpdates({
+  esc,
+  icon,
+  btn,
+  action,
+  version,
+  problem,
+  say,
+  save,
+  render,
+  page: () => page,
+  prefs: () => state.prefs,
+});
+const report = createReport({
+  esc,
+  btn,
+  version,
+  modal,
+  toast,
+  notify,
+  problem,
+  close: () => dialog.close(),
   config: () => state.config,
 });
 let importRevision = 0;
@@ -2820,6 +2850,8 @@ document.addEventListener("click", async (e) => {
   const [op, k, id] = button.dataset.do.split(":");
   if (button.role === "option") dialog.close();
   if (op.startsWith("hub-")) return hub.act(op, k);
+  if (op === "update") return updates.act(k);
+  if (op === "report") return report.act(k, session);
   switch (op) {
     case "nav":
       agent = null;
@@ -3280,3 +3312,4 @@ document.addEventListener("click", async (e) => {
   }
 });
 render();
+updates.start();

@@ -41,6 +41,12 @@ In **Applications** and **Outreach**, change a status from the row itself, selec
 
 Use Command instead of Ctrl on a Mac. The window can be made narrow enough to sit beside your browser while you apply.
 
+## New versions and problem reports
+
+When a newer version is out, **Overview** shows a notice with **What's new** and **Download**. Both open the release page in your browser. Export a backup first, then install it yourself. RayJobPrep never downloads, installs or runs an update. Dismissing the notice hides it until the next version.
+
+To tell us about a problem, choose **Report a problem** in **Local data** or search. RayJobPrep also offers it after an unexpected error. It fills in the app version, operating system, agent name and a short error type such as "TypeError". It never copies the error's own text, your records or an agent's answer. You see and can edit the whole report before it opens as a GitHub issue in your browser. **GitHub issues are public**, so leave out anything private. [Report security problems privately](https://github.com/RaymondRJones/rays-job-prep-pack/security/advisories/new) instead.
+
 ## Apply with Simplify Copilot
 
 Open **Apply** for the jobs you can apply to now: your matches from Simplify, and saved roles that have a link. Tick the ones you want and choose **Apply**. Jobs that Simplify Autopilot supports are submitted by Simplify after you confirm the list, resume and credits. Autopilot sends them without a final review, and they cannot be undone. The others open one after another in Chrome, where you approve each form.
@@ -94,11 +100,15 @@ Under **Local data**, choose **Export encrypted backup** for recovery on this co
 
 The app limits document imports to 12 MB and 500,000 characters, PDFs to 100 pages, backups to 64 MiB and agent output to 4 MiB per request. CLI processes receive selected runtime variables and provider-specific authentication variables. Custom proxy and provider overrides may require configuration in the CLI itself. Gemini cache cleanup targets newly created directories for the current run. A crash or CLI update may leave copies behind.
 
+**Checking for new versions** is the only request RayJobPrep makes by itself. It is on by default. At most once a day, while the app is open, it asks GitHub's public API for the list of RayJobPrep releases. The first check happens when you first open a version that has this feature. The request contains the app's name but no version, account, identifier or anything from your workspace. GitHub sees your IP address, as any website does. When you are offline or GitHub does not answer, nothing is shown. Turn it off with **Check for new versions** in **Local data**. The setting stays on this computer and is not in backups.
+
+A problem report goes to GitHub only when you choose **Open on GitHub**, and is public once you submit it there. If it is too long for a link, RayJobPrep copies it to your clipboard for you to paste.
+
 Opening a job link shares the URL with your browser. Applying sends your approved answers and resume to the employer's site, and Simplify handles data under its own terms. With Simplify connected, Claude Code reads your Simplify matches, tracker, resume list and Autopilot settings. While looking for jobs it is not given the tool that submits. Your resume PDF is stored encrypted beside the workspace and is not in backups, which contain its text. Saved answers are encrypted with the workspace and included in backups. The application Chrome profile, with its sign-ins, is in the `chrome-profile` folder beside the workspace and is not in backups. When questions need suggestions, your AI agent receives those questions, the job, your target role, resume and earlier answers, without saved contact or personal answers. Each AI session sends the text you enter, your target role, the selected job and its notes, and for most tools your saved resume, to Anthropic, OpenAI or Google. **Find roles** sends only your target role and preferences. **Company research** sends only the company, role title and the text on its form, which starts from that role's notes, so remove anything private. Search terms the agent chooses reach its search provider. The agent choice is shared with the sample workspace.
 
 ## Build from source
 
-Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. It also applies to a local test form, which needs Google Chrome. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. A version tag matching the package version builds, tests and publishes both on GitHub. Tags with a prerelease suffix publish as prereleases.
+Use Windows x64 or a Mac with Node.js 24 and npm. Run `npm ci`, then `npm start`. The first build downloads Electron. Run `npm test` to exercise the UI, document imports, persistence and all three agents with stand-in command-line tools. It also applies to a local test form, which needs Google Chrome. Tests never contact GitHub. Run `npm run package` to create the Windows ZIP or Mac DMG in `dist`, depending on your computer. A version tag matching the package version builds, tests and publishes both on GitHub. Tags with a prerelease suffix publish as prereleases.
 
 ### Signing a Windows build
 

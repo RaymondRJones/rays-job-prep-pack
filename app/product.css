@@ -848,3 +848,39 @@ article a {
     columns: 1;
   }
 }
+
+/* New versions and problem reports */
+.update {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px 10px;
+}
+.update > svg {
+  flex: none;
+  color: var(--green);
+}
+.update p {
+  flex: 1 1 260px;
+}
+.update b {
+  color: var(--text);
+}
+.update .row {
+  gap: 6px;
+}
+textarea.report {
+  /* Grows with the text, so the whole report shows at once. */
+  field-sizing: content;
+  min-height: 236px;
+}
+.update p .link,
+.setting p .link,
+.private .link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
