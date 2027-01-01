@@ -332,14 +332,14 @@ try {
   await click("assist-open");
   await p.getByText("Did you submit to Hooli?").waitFor();
   assert.deepEqual(await tabs(), [link(3)]);
-  await p.getByText("Not yet", { exact: true }).click();
   // It does not interrupt an open question, so open this one from the page.
-  await p
-    .locator(".assist", { hasText: "Stark" })
-    .getByText("Filled in")
-    .waitFor();
-  if (!(await ask.getByText("Send this to Stark?").count()))
-    await click("assist-review");
+  await p.getByText("Stark is ready to check").waitFor();
+  await p.getByText("Not yet", { exact: true }).click();
+  // A pointer on that message keeps it up. It must still make way for the news.
+  await p.getByText("Stark is ready to check").hover();
+  await p.evaluate(() =>
+    document.querySelector('[data-do="assist-review"]').click(),
+  );
   await ask.getByText("Send this to Stark?").waitFor();
   await ask.locator(".primary").click();
   await p.getByText("Applied to Stark").waitFor();

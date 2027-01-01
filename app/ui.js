@@ -33,7 +33,15 @@ import { createHub } from "./hub.js";
 import { createKeyboard } from "./keyboard.js";
 import { createList } from "./list.js";
 import { createLooks } from "./looks.js";
-import { closed, modal, notify, output, problem, toast } from "./messages.js";
+import {
+  closed,
+  modal,
+  notify,
+  output,
+  problem,
+  retract,
+  toast,
+} from "./messages.js";
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
@@ -159,6 +167,7 @@ const assist = createAssist({
   modal,
   toast,
   notify,
+  retract,
   save,
   render,
   close: closed,
