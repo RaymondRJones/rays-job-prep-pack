@@ -27,17 +27,17 @@ In **Outreach**, link a contact to an application and keep a message draft. Copy
 
 In **Applications** and **Outreach**, change a status from the row itself, select a column title to sort, or tick several rows (hold Shift for a range) to change or delete them together. Moving a saved role to Applied, or a draft to Sent, sets its date to today. Each change offers **Undo** for a few seconds.
 
-| Shortcut | Action |
-| --- | --- |
-| Ctrl+K | Search records, sessions and commands |
-| Ctrl+N | Add an application or contact |
-| Ctrl+F | Search the current list |
-| Ctrl+Enter | Save or send from a text box |
-| Ctrl and +, - or 0 | Zoom |
-| J, K | Move through a list |
-| E | Edit the record in focus |
-| X | Dismiss a saved role |
-| Escape | Close the details |
+| Shortcut           | Action                                |
+| ------------------ | ------------------------------------- |
+| Ctrl+K             | Search records, sessions and commands |
+| Ctrl+N             | Add an application or contact         |
+| Ctrl+F             | Search the current list               |
+| Ctrl+Enter         | Save or send from a text box          |
+| Ctrl and +, - or 0 | Zoom                                  |
+| J, K               | Move through a list                   |
+| E                  | Edit the record in focus              |
+| X                  | Dismiss a saved role                  |
+| Escape             | Close the details                     |
 
 Use Command instead of Ctrl on a Mac. The window can be made narrow enough to sit beside your browser while you apply.
 
@@ -73,6 +73,14 @@ Tracking works without an agent. AI tools run one of these command-line agents, 
 Select **Connect agent**, choose a configured agent, pick a model and click **Use agent**. The first model is the suggested one. If an agent cannot list its models, it chooses for you. **Test connection** sends one short check through the selected CLI without adding your profile or chat history. It counts toward provider usage and does not save a chat in RayJobPrep. A configured agent can still have an expired login or exhausted quota.
 
 New sessions use the selected agent. Existing sessions keep theirs unless you retry a failed request. RayJobPrep asks before sending a conversation to another provider on retry or sending the first message from a restored session. Canceling leaves your draft intact.
+
+### Company research
+
+Open a role and choose **Research**, or start from **AI tools**. Your agent searches the web and returns a cheat sheet to read in two minutes: what the company does, recent news, what the role may need, reasons to be interested, questions to ask and things to watch out for. It is saved with the role.
+
+RayJobPrep counts how many facts link to the company's own site and marks facts with no source, no date or a source over 18 months old. It checks that sources are given, not that they are right, so open the ones you plan to mention. Two agents can find different numbers for the same company. Adding the job posting makes the role section much more useful.
+
+**Write to someone there** opens the outreach writer with dated facts from the research, which you can edit before anything is sent to your agent. The company, role title and the text on the form are sent for research. Your resume, LinkedIn text and contacts are not.
 
 Your CLI handles authentication. RayJobPrep passes provider-specific authentication variables to that CLI. To see whether Gemini is signed in, it checks for `GEMINI_API_KEY` and a sign-in method in Gemini's settings file. Usage counts against your own plan or API key, and each provider's terms apply to use through another app. Sessions run in a temporary folder with shell, image and file reading tools turned off. Web search is off too, except in **Find roles** and **Company research**, and `@file` mentions in pasted text are neutralized. These limits rely on each command-line tool honoring its settings, so review job descriptions from sources you do not trust. Codex and Gemini also send your own global `AGENTS.md` or `GEMINI.md` instructions if you have them.
 

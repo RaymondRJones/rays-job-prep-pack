@@ -801,3 +801,50 @@ article a {
     align-items: flex-start;
   }
 }
+
+/* Company cheat sheet, made to read in two minutes. */
+.brief {
+  max-width: 1120px;
+}
+.brief .lead p {
+  max-width: 75ch;
+  font-size: var(--text-lg);
+}
+.brief .quick {
+  margin: 14px 0 0;
+}
+.parts {
+  columns: 2;
+  column-gap: 40px;
+  margin-top: 24px;
+}
+.parts section {
+  break-inside: avoid;
+  margin-bottom: 24px;
+}
+.parts h2 {
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.parts ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.parts li p {
+  display: inline;
+}
+.brief .lead a,
+.parts li a {
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+.parts li em {
+  display: inline-block;
+  margin-left: 6px;
+}
+@media (max-width: 1000px) {
+  .parts {
+    columns: 1;
+  }
+}

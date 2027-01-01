@@ -318,6 +318,86 @@ try {
     .first()
     .waitFor();
   await p.screenshot({ path: path.join(tmp, "pane.png") });
+  // The answer becomes a cheat sheet that shows which facts lack a source.
+  const year = new Date().getFullYear();
+  fs.writeFileSync(
+    answer,
+    `Globex builds rockets for small satellites.
+
+## At a glance
+- **Product:** Reusable rockets [Globex, March ${year}](https://blog.globex.com/rockets)
+- **Customers:** Forty operators
+- **Funding:** Raised $5M [Old News, 2019](https://news.example.com/a)
+- **Size:** 90 people [Directory, date unknown](https://directory.example.com/globex)
+- **Competitors:** Unknown
+
+## Recent news
+- **May:** Opened a test site [Globex, January ${year}](https://globex.com/site)
+
+## Questions to ask
+- How has the test site changed your work?
+
+Sources:
+- [Globex](https://globex.com/repeated)`,
+  );
+  await p.locator('#pane [data-do^="prepare:"]').click();
+  await p.locator("#run .primary").click();
+  const cheat = p.locator(".brief");
+  await cheat.waitFor();
+  const shownSheet = await cheat.innerText();
+  assert.match(
+    shownSheet,
+    /5 facts: 2 link to Globex's own site, 1 has no source, 1 has no date, 1 is over 18 months old/,
+  );
+  assert.match(shownSheet, /Forty operators\s*No source/);
+  assert.match(shownSheet, /From 2019/);
+  assert.equal(await cheat.locator('a[href*="repeated"]').count(), 0);
+  await p.screenshot({ path: path.join(tmp, "cheat-sheet.png") });
+  // With nobody at the company yet, writing starts with a linked contact.
+  await p.locator('[data-do^="reach:"]').click();
+  assert.equal(await p.locator("dialog [name=company]").inputValue(), "Globex");
+  await fill("name", "Kim");
+  await fill("notes", "Met at a meetup");
+  await submit();
+  await click("nav:History");
+  await p.locator('[data-do^="session:"]').first().click();
+  await p.locator('[data-do^="reach:"]').click();
+  const draft = await p.locator("#run textarea").inputValue();
+  // Only facts with a dated source are suggested for a message.
+  assert.match(draft, /^Kim at Globex\nMet at a meetup\n\nAbout Globex/);
+  assert.match(draft, /Globex builds rockets/);
+  assert.match(draft, /- May: Opened a test site$/);
+  assert.doesNotMatch(draft, /Forty|https?:/);
+  const checks = await p.evaluate(async () => {
+    const m = await import("./research.js");
+    const message = (content) => ({ role: "assistant", content });
+    return {
+      own: [
+        ["blog.acme.com", "Acme, Inc."],
+        ["acme.co.uk", "Acme"],
+        ["acme.jobs.com", "Acme"],
+        ["notacme.com", "Acme"],
+      ].map(([host, name]) => m.ownSite(host, name)),
+      // An unexpected section must not disappear.
+      other: m.brief(
+        message(
+          "Hi\n\n## At a glance\n- a\n\n## Recent news\n- b\n\n## Salary\n- c",
+        ),
+        "Acme",
+      ),
+      plain: m.brief(message("Just text"), "Acme"),
+    };
+  });
+  assert.deepEqual(checks, {
+    own: [true, true, false, false],
+    other: null,
+    plain: null,
+  });
+  await click("nav:Outreach");
+  await p.locator("button.record b").click();
+  await p.locator('#pane [data-do^="edit:"]').click();
+  await p.locator('[data-do^="delete:people"]').click();
+  await submit();
   // A review builds the whole resume, with the reason for each change.
   fs.writeFileSync(
     answer,

@@ -27,6 +27,7 @@ import {
 } from "./records.js";
 
 import { readable } from "./resume.js";
+import { stale } from "./research.js";
 
 const gap = /\[[^\]]*\]/;
 const dropped = ["Rejected", "Withdrawn", "Dismissed"];
@@ -117,7 +118,7 @@ export function createViews(ui) {
       .history.find((s) => s.index === 7 && linked(s, x) && s.messages[2]);
     if (!s) return "";
     const text = summary(s.messages[2]).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-    return `${text ? `<p>${esc(text.replace(/[*_#`]/g, "").trim())}</p>` : ""}<p class="hint">${icon("sparkles", 13)}AI research from ${ago(s.date)}. ${btn("session:" + s.id, "Open cheat sheet", "", "link")}</p>`;
+    return `${text ? `<p>${esc(text.replace(/[*_#`]/g, "").trim())}</p>` : ""}<p class="hint">${icon("sparkles", 13)}AI research from ${ago(s.date)}.${stale(s) ? " Run it again before an interview, since news may have changed." : ""} ${btn("session:" + s.id, "Open cheat sheet", "", "link")}</p>`;
   }
   function relation(x) {
     const last = lastContact(x),

@@ -18,6 +18,7 @@ import {
   active,
   applied,
   closed,
+  company as sameName,
   duplicateOf,
   duplicates,
   findPassage,
@@ -36,6 +37,7 @@ import {
   update,
 } from "./records.js";
 import { createViews } from "./product.js";
+import { createResearch, facts } from "./research.js";
 import { linkedinUrl, readable, readFile } from "./resume.js";
 const $ = (s) => document.querySelector(s);
 const main = $("main"),
@@ -483,6 +485,20 @@ const product = createViews({
   sessionRow: (s) => sessionRow(s),
   known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
 });
+const research = createResearch({
+  esc,
+  icon,
+  btn,
+  markdown: (text, links) => markdown(text, links),
+});
+// The newest research with an answer about a company.
+const researched = (name) =>
+  data.history.find(
+    (s) =>
+      s.index === 7 &&
+      s.messages[2] &&
+      sameName(shared(s).role?.company ?? "") === sameName(name),
+  );
 function overview() {
   if (!data.jobs.length && !data.people.length) return welcome();
   const due = upcoming(),
@@ -1263,7 +1279,17 @@ function start(tool, job, text) {
 }
 function write(x) {
   const unfinished = drafts()["tool:3"],
-    text = x.name + " at " + x.company + "\n" + (x.notes || "");
+    s = researched(x.company),
+    known = s && facts(s.messages[2], x.company),
+    text =
+      x.name +
+      " at " +
+      x.company +
+      "\n" +
+      (x.notes || "") +
+      (known
+        ? `\n\nAbout ${x.company}, from AI research on ${date(s.date, { month: "long", day: "numeric", year: "numeric" })}:\n${known}`
+        : "");
   start(3, data.jobs.some((j) => j.id === x.job) && x.job, text);
   if (unfinished?.trim() && unfinished !== text)
     toast(
@@ -1800,6 +1826,12 @@ function conversation() {
 // Suggestions come first. The full text stays one click away.
 function answer(s, m, i) {
   const text = `<article>${markdown(m.content, webTools.includes(s.index))}</article>`;
+  if (s.index === 7) {
+    const name = shared(s).role?.company ?? "",
+      sheet = research.sheet(m, i, name, i === s.messages.length - 1);
+    if (sheet)
+      return `${sheet}<details class="written"><summary>Answer as written</summary>${text}</details>`;
+  }
   const latest = Math.max(...suggestions(s).map((x) => x.message));
   const review =
     product.review(s, i, reviewing, changed, i === latest) ||
@@ -2833,6 +2865,31 @@ document.addEventListener("click", async (e) => {
     case "write":
       write(data.people.find((x) => x.id === k));
       break;
+    case "reach": {
+      const { role } = shared(session),
+        job = data.jobs.find((x) => x.id === session.job);
+      // Someone linked to this role first, then anyone at the company.
+      const there = data.people.filter(
+        (x) =>
+          !closed.includes(x.status) &&
+          sameName(x.company) === sameName(role.company),
+      );
+      const person = there.find((x) => job && x.job === job.id) ?? there[0];
+      if (person) write(person);
+      else {
+        edit("people", undefined, {
+          company: role.company,
+          job: job?.id ?? "",
+          status: "Draft",
+        });
+        toast(
+          "Add who you are writing to. Then choose Draft with AI and it will use this research.",
+          [],
+          9000,
+        );
+      }
+      break;
+    }
     case "compare":
       start(6, k);
       break;
