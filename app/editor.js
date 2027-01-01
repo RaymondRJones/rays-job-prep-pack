@@ -27,7 +27,7 @@ import {
   save,
 } from "./state.js";
 
-export function createEditor({ sessionRow, show, start, write }) {
+export function createEditor({ rates, sessionRow, show, start, write }) {
   function about(k, x) {
     const list = data.history.filter((s) => isAbout(s, k, x)).slice(0, 3);
     return list.length
@@ -88,6 +88,7 @@ export function createEditor({ sessionRow, show, start, write }) {
           "required",
         ) +
         "</div>" +
+        (jobs ? rates.field(x) : "") +
         '<div class="pair">' +
         field("Next step", "next", x.next) +
         field("Next step date", "due", x.due, "date") +
@@ -142,6 +143,7 @@ export function createEditor({ sessionRow, show, start, write }) {
     const apply = () => {
       if (jobs) $(".simplify").hidden = status.value !== "Saved";
       if (prepare) prepare.hidden = closed.includes(status.value);
+      rates.refresh(form);
     };
     const warn = () => {
       const value = (name) => form.elements[name].value;

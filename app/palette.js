@@ -17,6 +17,7 @@ export function createPalette() {
     ["edit:jobs", "Add application", "plus"],
     ["edit:people", "Add contact", "plus"],
     ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
+    ["nav:Response rates", "Go to Response rates", "chart-no-axes-column"],
     ...agents
       .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
       .filter((_, j) => !retired.includes(j)),

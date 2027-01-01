@@ -6,7 +6,7 @@ import { hide, modal, problem } from "./messages.js";
 import { render } from "./shell.js";
 import { data, save } from "./state.js";
 
-export function createSubmitted({ applying, change, edit, keep }) {
+export function createSubmitted({ applying, change, edit, keep, rates }) {
   // Only the person applying knows whether the form went through.
   function askSubmitted(x) {
     modal(
@@ -19,6 +19,7 @@ export function createSubmitted({ applying, change, edit, keep }) {
           "date",
           `required max="${day()}"`,
         ) +
+        rates.field({ ...x, date: day() }) +
         (x.due > day()
           ? ""
           : '<label class="check"><input type="checkbox" name="follow" checked>Remind me to follow up in a week</label>'),
@@ -29,6 +30,7 @@ export function createSubmitted({ applying, change, edit, keep }) {
           () => ({
             status: "Applied",
             date: v.date,
+            via: v.via,
             ...(v.follow ? { due: day(7), next: "Follow up" } : {}),
           }),
           x.company + " moved to Applied",

@@ -18,7 +18,7 @@ import { modal } from "./messages.js";
 import { go, render } from "./shell.js";
 import { data, prefs, range, save, set, state } from "./state.js";
 
-export function createOverview({ product, setup }) {
+export function createOverview({ product, rates, setup }) {
   // Offers, interviews and screens come before routine follow-ups, unless they
   // are still days away.
   const stakes = ["Offer", "Interview", "Screening"];
@@ -80,6 +80,7 @@ export function createOverview({ product, setup }) {
  <section><div class="row"><h2>AI activity</h2>${data.history.length ? btn("nav:History", "View all", "", "link") : ""}</div>${view.ai}
  ${todo === "config" ? `<button type="button" class="link idle" data-do="config">${need}${icon("chevron-right")}</button>` : ""}</section></div></div>
  <div class="stats">${view.stats}</div>
+ ${rates.entry()}
  <section class="section"><div class="row"><h2>Activity</h2><select aria-label="Activity period" id="period">${options(["Last 7 days", "Last 14 days", "Last 30 days"], "Last " + range + " days")}</select></div>
  <div class="legend"><i></i>Applications<i></i>Outreach</div>${chart(jobs, sent)}</section>`
     );

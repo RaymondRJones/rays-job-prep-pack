@@ -146,6 +146,7 @@ export function createViews(ui) {
             [x.status === "Saved" ? "Saved" : "Applied", ago(x.date)],
             ["Location", x.location],
             ["Pay", x.pay],
+            ["Applied through", applied(x) && (x.via || "Not recorded")],
           ]
         : [...relation(x), ["Contact", url ? "" : x.channel]]
     ).filter(([, v]) => v);
@@ -165,6 +166,7 @@ export function createViews(ui) {
     ${saved && x.opened ? `<div class="notice">Did you submit this application?${btn("submitted:" + x.id, "Answer")}</div>` : ""}
     ${copy ? `<div class="notice warn">Possible duplicate, ${esc(copy.status.toLowerCase())} ${ago(copy.date)}.${btn("show:jobs:" + copy.id, "View other")}</div>` : ""}
     <dl class="facts">${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${jobs ? ui.how(x) : ""}
     ${closed.includes(x.status) ? "" : `<div class="step"><label>Next step<input data-next="next" data-at="${at}" value="${esc(x.next)}" placeholder="Nothing planned"></label><label>Date<input type="date" data-next="due" data-at="${at}" value="${esc(x.due)}"></label></div>`}
     ${
       jobs

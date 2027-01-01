@@ -21,6 +21,8 @@ Choose a record to see its details beside the list: next step, pay, location, li
 
 While RayJobPrep is open behind other windows, it shows a desktop notification once a day when next steps are due, and when an AI session finishes. Notifications never include names. Turn them off in **Local data**.
 
+Record how you applied under **How you applied**: referral, recruiter, company site, job board, Simplify or other. RayJobPrep suggests a value when a linked contact, the job link or the timeline supports it, and stores it only when you accept it. Under the totals on **Overview**, **Compare ways of applying and writing** shows how many applications reached a screening and an interview for each way, and how many contacts replied. Anything from the last 14 days is left out, even if it was answered, because counting only quick answers would flatter new applications. So are closed records that do not say how far they got. Percentages start at 10 and comparisons at 20 in each group, and a way is named only when the gap is larger than chance would easily explain. These are your own numbers, not proof of what caused them. All of it is worked out on your computer.
+
 In **Outreach**, link a contact to an application and keep a message draft. Copy the draft, send it yourself, then choose **Mark as sent** to add it to the contact history and set a follow-up.
 
 **Up next** lists what is due today, then what is late. **Done** clears the next step and adds a line to that record's timeline. The clock button moves it to tomorrow.

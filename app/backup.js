@@ -1,4 +1,4 @@
-import { agents, stages, contacts, prompt } from "./data.js";
+import { agents, stages, contacts, prompt, ways } from "./data.js";
 
 function check(condition) {
   if (!condition) throw Error("Invalid backup");
@@ -77,7 +77,7 @@ export function validateBackup(v) {
           "reached",
           "log",
           ...(key === "jobs"
-            ? ["location", "pay", "opened", "simplify", "run", "runUrl"]
+            ? ["location", "pay", "opened", "simplify", "run", "runUrl", "via"]
             : ["job", "draft"]),
         ]);
         const { log = [], ...rest } = x;
@@ -91,6 +91,7 @@ export function validateBackup(v) {
         }
         check(!x.opened || date(x.opened));
         check(!x.job || uuid.test(x.job));
+        check(!x.via || ways.includes(x.via));
         check(x.due === "" || date(x.due));
         check((key === "jobs" ? stages : contacts).includes(x.status));
         if (x.reached !== undefined) check(stages.includes(x.reached));
@@ -120,7 +121,10 @@ export function validateBackup(v) {
               "pay",
               "job",
               "draft",
+              "via",
             ].includes(parts[3]) &&
+            (parts[3] !== "via" ||
+              (parts[1] === "jobs" && ["", ...ways].includes(value))) &&
             (parts[3] !== "job" || value === "" || uuid.test(value)),
         );
       } else

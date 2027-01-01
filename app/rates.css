@@ -1,0 +1,75 @@
+/* Response rates and the "How you applied" field. Tokens come from style.css. */
+.rates-page {
+  display: grid;
+  gap: 28px;
+  max-width: 820px;
+}
+.tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.tip p {
+  color: var(--text);
+}
+.tip button {
+  flex: none;
+}
+.rates {
+  width: 100%;
+  margin: 8px 0 10px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+.rates :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.rates thead th {
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.rates tbody th {
+  color: var(--text);
+  font-weight: 500;
+}
+.rates td small {
+  display: inline;
+  margin-left: 6px;
+}
+.rates .none,
+.rates .none th {
+  color: var(--muted);
+}
+.rates .all :is(th, td) {
+  border-bottom: none;
+  font-weight: 600;
+}
+.via .hint {
+  margin-top: 6px;
+}
+.via .hint:empty {
+  display: none;
+}
+.way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 12px;
+}
+.way b {
+  color: var(--text);
+  font-weight: 500;
+}
+@media (max-width: 600px) {
+  .tip {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

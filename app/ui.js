@@ -35,6 +35,7 @@ import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
 import { createViews } from "./product.js";
 import { createProfile } from "./profile.js";
+import { createRates } from "./rates.js";
 import { createReminders } from "./reminders.js";
 import { createReport } from "./report.js";
 import { createResearch } from "./research.js";
@@ -97,6 +98,20 @@ const product = createViews({
   isAbout: (s, k, x) => isAbout(s, k, x),
   sessionRow: (s) => sessionRow(s),
   known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
+  how: (x) => rates.note(x),
+});
+const rates = createRates({
+  esc,
+  icon,
+  btn,
+  ago,
+  heading,
+  blank,
+  modal,
+  change: (...args) => change(...args),
+  problem,
+  close: () => dialog.close(),
+  data: () => data,
 });
 const research = createResearch({
   esc,
@@ -183,7 +198,7 @@ const { start, write, tools, setup } = createTools({
   unsavedProfile,
   upload,
 });
-const { overview, allDue } = createOverview({ product, setup });
+const { overview, allDue } = createOverview({ product, rates, setup });
 const { change, dismissRole } = createChanges({
   allDue,
   drawPane,
@@ -191,8 +206,8 @@ const { change, dismissRole } = createChanges({
   tabs,
   typed,
 });
-const { edit, keep } = createEditor({ sessionRow, show, start, write });
-createSubmitted({ applying, change, edit, keep });
+const { edit, keep } = createEditor({ rates, sessionRow, show, start, write });
+createSubmitted({ applying, change, edit, keep, rates });
 createOutreach({ change, edit, show, write });
 const updates = createUpdates({
   esc,
@@ -222,6 +237,7 @@ createSettings({ report, updates });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
+on(rates.actions);
 on({
   update: (k) => updates.act(k),
   report: (k) => report.act(k, session),
@@ -235,6 +251,7 @@ Object.assign(pages, {
   "AI tools": tools,
   History: () => (session ? conversation() : historyPage()),
   Profile: profile,
+  "Response rates": rates.page,
 });
 drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);

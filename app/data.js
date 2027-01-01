@@ -93,6 +93,15 @@ export const stages = [
   "Saved",
   "Dismissed",
 ];
+// How an application was made. An empty one shows as "Not recorded".
+export const ways = [
+  "Referral",
+  "Recruiter",
+  "Company site",
+  "Job board",
+  "Simplify",
+  "Other",
+];
 export const contacts = ["Sent", "Replied", "Meeting", "Closed", "Draft"];
 export const day = (offset = 0) => {
   const d = new Date();
@@ -171,6 +180,7 @@ export function example() {
     ][i % 5],
     date: day(-d),
     status: stages[[0, 0, 1, 2, 0, 2, 0, 1, 0, 3, 4, 2, 1, 4, 2, 0][i % 16]],
+    via: ["", "Job board", "Company site", "Referral"][i % 4],
     due: { 2: day(1), 3: day(), 5: day(3), 9: day(5) }[i] || "",
     next:
       {
