@@ -28,7 +28,7 @@ Everything else in `app` runs in the page.
 | `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach                                                                                                   |
 | `outreach.js`, `submitted.js`                                    | Messages to contacts, and recording a submitted application                                                                 |
 | `sent.js`                                                        | What was sent with an application                                                                                           |
-| `usage.js`                                                       | Requests and tokens used, by tool                                                                                           |
+| `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                                                           |
 | `hub.js`, `assist.js`, `apply.js`, `answers.js`, `looks.js`      | The Apply page, My details, whether a job is still open and the review before sending, filling in a form, and saved answers |
 | `tools.js`, `agent.js`, `runs.js`, `progress.js`                 | AI tools, choosing an agent, sending and queueing sessions, and live progress                                               |
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet                                                    |

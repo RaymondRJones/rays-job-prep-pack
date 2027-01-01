@@ -11,7 +11,7 @@ const {
 } = require("electron");
 const fs = require("node:fs"),
   path = require("node:path");
-const { status, ask, find } = require("./agents.cjs");
+const { status, ask, find, planLeft } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
 const { assistant } = require("./assist.cjs");
 const { boards } = require("./boards.cjs");
@@ -320,6 +320,10 @@ else
       return true;
     });
     ipcMain.handle("agents", status);
+    // Automated runs never ask a real agent about someone's plan.
+    ipcMain.handle("planLeft", (_, name) =>
+      automated && !process.env.RAY_TEST_PLANS ? null : planLeft(name),
+    );
     // Runs a step in its own temporary folder, and lets the page stop it.
     async function task(id, step) {
       // A renderer ID is only a cancellation handle. Never use it as a path.

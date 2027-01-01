@@ -35,12 +35,13 @@ export function hide() {
 export const notify = (...message) =>
   buttons.length ? waiting.push(message) : toast(...message);
 // Takes back news whose action has been used another way, so it does not stay
-// up and hold back what comes next.
-export function retract(run) {
-  waiting = waiting.filter(([, actions = []]) =>
-    actions.every(([, action]) => action !== run),
+// up and hold back what comes next. Named by its action or its text.
+export function retract(what) {
+  waiting = waiting.filter(
+    ([text, actions = []]) =>
+      text !== what && actions.every(([, action]) => action !== what),
   );
-  if (buttons.includes(run)) hide();
+  if (buttons.includes(what) || output.firstChild?.textContent === what) hide();
 }
 export const problem = (msg) => toast(msg, [], 9000);
 // Closes the dialog and waits until everything that listens for it has run.

@@ -210,12 +210,13 @@ export function createAssist(ui) {
         .catch((e) => ({ error: e.message })),
     );
   }
+  const asks = () => record().company + " needs you in Apply";
   function halt(message, step) {
     run.step =
       { find: "lost", closed: "closed", chrome: "chrome" }[step] ?? "stuck";
     run.text = message;
     redraw();
-    ui.notify(record().company + " needs you in Apply");
+    ui.notify(asks());
   }
   function show(mine, r) {
     count(r);
@@ -425,7 +426,10 @@ export function createAssist(ui) {
   const preview = () =>
     `<figure class="live" ${run.live ? "" : "hidden"}><img id="assist-shot" ${run.live ? `src="${run.live}"` : ""} alt="The page Claude is working on in Chrome"><figcaption>What Claude last saw in Chrome. It changes each time Claude looks.</figcaption></figure>`;
   function done() {
-    if (run) api.assistStop(run.id);
+    if (run) {
+      api.assistStop(run.id);
+      ui.retract(asks());
+    }
     run = null;
     if (queue.length) return next();
     keep();
@@ -510,17 +514,20 @@ export function createAssist(ui) {
     },
     async "assist-resume"() {
       const mine = run;
+      ui.retract(asks());
       mine.step = "fill";
       mine.text = "Continuing in Chrome";
       redraw();
       show(mine, await api.assistResume(mine.id));
     },
     // Ends Claude's part and hands the job to the person.
-    "assist-open"() {
-      const { job, step } = run;
-      done();
-      if (step === "unsure") ui.asked(job);
-      else ui.everyday(job);
+    async "assist-open"(k, id, button) {
+      const mine = run;
+      button.disabled = true;
+      // The question opens first, so it cannot replace the next job's check.
+      if (mine.step === "unsure") ui.asked(mine.job);
+      else await ui.everyday(mine.job);
+      if (run === mine) done();
     },
     "assist-again"() {
       queue.unshift(run.job);

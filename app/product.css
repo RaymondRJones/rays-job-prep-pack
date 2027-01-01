@@ -1066,6 +1066,27 @@ textarea.report {
   display: block;
   overflow-x: auto;
 }
+.spend {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 0;
+  margin-bottom: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+}
+.spend:hover {
+  background: none;
+  color: var(--text);
+}
+.spend .low,
+.usage .low {
+  color: var(--amber);
+}
 .usage {
   width: 100%;
   border-collapse: collapse;

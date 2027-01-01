@@ -38,6 +38,7 @@ export function createTools({
   sessionRow,
   unsavedProfile,
   upload,
+  usage,
 }) {
   const toolGroups = [
     ["Find and choose roles", [8, 6, 7]],
@@ -102,11 +103,8 @@ export function createTools({
   function tools() {
     if (agent === null)
       return (
-        heading(
-          "AI tools",
-          "Each session runs in your own AI agent.",
-          btn("usage", "Usage", "gauge"),
-        ) +
+        heading("AI tools", "Each session runs in your own AI agent.") +
+        usage.line(state.config.provider) +
         setupNotice() +
         `<div class="split"><div class="goals">${toolList()}</div><section><div class="row"><h2>Recent sessions</h2>${data.history.length > 5 ? btn("nav:History", "View all", "", "link") : ""}</div>${data.history.slice(0, 5).map(sessionRow).join("") || "<p>Finished sessions appear here so you can pick them up again.</p>"}</section></div>`
       );

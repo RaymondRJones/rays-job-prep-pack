@@ -32,6 +32,16 @@ const put=(v)=>fs.writeFileSync(file,JSON.stringify({...w,...v}));
 const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
 const note=(v)=>fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(v)+"\\n");
 if(a==="auth status")say({loggedIn:true});
+else if(a==="app-server"||(a.includes("--input-format")&&!a.includes("--chrome"))){
+// What is left of a plan, in the words of Claude Code and Codex.
+const soon=Math.floor(Date.now()/1000)+3600,used=w.used??43;
+process.stdin.setEncoding("utf8").on("data",(d)=>{for(const line of d.trim().split("\\n")){const m=JSON.parse(line);
+if(m.request?.subtype==="get_usage"){
+say({type:"control_response",response:{subtype:"success",request_id:m.request_id,response:{rate_limits:w.key?null:{limits:[
+{kind:"session",percent:used,resets_at:new Date(soon*1000).toISOString()},{kind:"weekly_all",percent:28,resets_at:null},
+{kind:"weekly_scoped",percent:95,resets_at:null,scope:{model:{display_name:"Fable"}}}]}}}})}
+if(m.id===1)say({id:1,result:{}});
+if(m.id===2)say({id:2,result:{accountId:"private",rateLimits:{primary:{usedPercent:4,windowDurationMins:300,resetsAt:soon},secondary:{usedPercent:7,windowDurationMins:10080,resetsAt:soon}}}})}})}
 else if(a==="mcp get simplify"){if(w.link==="missing"){console.error("No MCP server found");process.exit(1)}
 say("simplify:\\n  Status: "+(w.link==="connected"?"✔ Connected":"! Needs authentication")+"\\n  URL: https://mcp.simplify.jobs/mcp")}
 else if(a.startsWith("mcp add")){note({add:args});put({link:"signin"})}
@@ -81,11 +91,12 @@ else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false
 );
 const windows = process.platform === "win32";
 const fake = `"${process.execPath}" "${path.join(bin, "fake.cjs")}"`;
-fs.writeFileSync(
-  path.join(bin, "claude" + (windows ? ".cmd" : "")),
-  windows ? `@${fake} %*\r\n` : `#!/bin/sh\nexec ${fake} "$@"\n`,
-  { mode: 0o755 },
-);
+for (const name of ["claude", "codex"])
+  fs.writeFileSync(
+    path.join(bin, name + (windows ? ".cmd" : "")),
+    windows ? `@${fake} %*\r\n` : `#!/bin/sh\nexec ${fake} "$@"\n`,
+    { mode: 0o755 },
+  );
 const calls = () =>
   fs.existsSync(log)
     ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
@@ -100,6 +111,7 @@ const launch = async () => {
       ...process.env,
       USERPROFILE: tmp,
       HOME: tmp,
+      RAY_TEST_PLANS: "1",
       PATH: bin + path.delimiter + process.env.PATH,
     },
   });
@@ -711,6 +723,13 @@ try {
   // Each answer in one Chrome session counts once, not as a running total.
   await click("nav:AI tools");
   await click("usage");
+  // Both plans, and never the account they belong to.
+  const left = ask.locator("#left tbody");
+  await left.getByText("93%").waitFor();
+  assert.match(
+    await left.innerText(),
+    /Claude Code\s+Session\s+57%[^]+Weekly, Fable\s+5%[^]+Codex\s+Session\s+96%/,
+  );
   const cells = ask
     .locator("tr", { hasText: "Filling in applications" })
     .locator("td");
@@ -719,6 +738,22 @@ try {
   assert.equal(price, `$${requests}.00`);
   await shot("usage");
   await p.keyboard.press("Escape");
+  // Apply shows today's use and the plan that fills in the forms.
+  await click("nav:Apply");
+  const meter = p.locator("#spend");
+  await meter.getByText(/57% left until .+, 72% left this week$/).waitFor();
+  assert.match(await meter.innerText(), /Used here today: \d+ requests, \S+K/);
+  await shot("meter");
+  const again = async (world, text) => {
+    set(world);
+    await p.reload();
+    await click("nav:Apply");
+    await meter.getByText(text).waitFor();
+  };
+  await again({ used: 90 }, /10% left until .+Running low$/);
+  await shot("meter-low");
+  await again({ key: true }, "Claude plan: what is left is not reported");
+  set({ used: 43, key: false });
   // Backups accept the new fields.
   await p.evaluate(async () => {
     const { validateBackup } = await import("./backup.js");

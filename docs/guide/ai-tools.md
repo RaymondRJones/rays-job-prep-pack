@@ -26,6 +26,8 @@ Open **AI tools** to find roles, compare your resume with one job, research a co
 
 ## Usage and limits
 
-**Usage** in **AI tools** counts the requests and tokens of the last 30 days for each tool. It covers only what RayJobPrep used. Claude Code also estimates the price at API rates, which is not what a subscription costs. Work that was stopped early is not counted.
+The line at the top of **Apply** and **AI tools** shows what RayJobPrep used today and how much is left of your Claude or Codex plan. It turns amber at 20% or less. Choose it, or search for **AI usage**, to see every limit, when it resets, and the last 30 days for each tool.
+
+What is left comes from Claude Code and Codex, and includes what you used outside RayJobPrep. Asking does not use any of your plan. It is asked again after each request, and when you open one of these pages after five minutes. Gemini does not report it, and neither do API keys. The counts per tool cover only what RayJobPrep used. Claude Code also estimates the price at API rates, which is not what a subscription costs. Work that was stopped early is not counted.
 
 When your plan reaches its limit while several roles are compared, the rest wait. **History** shows why and, if the agent says so, when the limit resets. Choose **Continue now**, **Continue at** that time while RayJobPrep is open, or **Cancel them**. They also wait if you close the app.
