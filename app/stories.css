@@ -1,0 +1,119 @@
+/* Stories: score bars, the coverage map and the editor. Tokens come from style.css. */
+.meter {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--green);
+}
+.cover {
+  display: grid;
+  margin-top: 8px;
+}
+.cover > div {
+  display: grid;
+  grid-template-columns: 110px minmax(60px, 1fr) 28px minmax(0, 1.4fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+.cover.short > div {
+  grid-template-columns: 90px minmax(60px, 1fr) 28px;
+}
+.cover b,
+.scores dt {
+  color: var(--text);
+  font-weight: 500;
+}
+.cover span:not(.meter),
+.scores dd > b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cover p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cover p .link {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cover p small {
+  flex: none;
+}
+.cover .none :is(b, p) {
+  color: var(--faint);
+}
+.cover + .hint {
+  margin-top: 10px;
+}
+.scores {
+  display: grid;
+  max-width: 820px;
+  margin: 12px 0;
+}
+.scores > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+.scores dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+}
+.scores dd p {
+  grid-column: 1 / -1;
+}
+.story textarea {
+  min-height: 260px;
+}
+.story textarea.short {
+  min-height: 72px;
+}
+#story-length {
+  margin-top: -10px;
+}
+.rubric {
+  margin: 10px 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.8;
+}
+/* Eight pages and search share the bottom bar. */
+@media (min-width: 381px) and (max-width: 440px) {
+  aside button {
+    min-width: 0;
+    padding: 0;
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+}
+@media (max-width: 900px) {
+  .cover > div {
+    grid-template-columns: 100px minmax(40px, 1fr) 28px;
+  }
+  .cover p {
+    grid-column: 1 / -1;
+    padding-bottom: 8px;
+  }
+}

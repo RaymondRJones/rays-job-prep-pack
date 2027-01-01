@@ -88,6 +88,7 @@ export function createChanges({ allDue, drawPane, rows, tabs, typed }) {
     for (const [x] of links) x.job = "";
     for (const id of ids) {
       dropDrafts(`record:${k}:${id}:`);
+      dropDrafts(`story:${id}:`);
       delete drafts()["reply:" + id];
     }
     const lost = Object.keys(kept).filter((name) => !(name in drafts()));
@@ -118,14 +119,17 @@ export function createChanges({ allDue, drawPane, rows, tabs, typed }) {
     return x.title ?? x.name + " at " + x.company;
   }
   function confirmRemove(k, ids) {
-    const noun = { jobs: "application", people: "contact", history: "session" }[
-      k
-    ];
+    const noun = {
+      jobs: "application",
+      people: "contact",
+      history: "session",
+      stories: "story",
+    }[k];
     modal(
       ids.length === 1
         ? "Delete this " + noun + "?"
         : `Delete ${ids.length} ${noun}s?`,
-      `<p>${ids.length === 1 ? `<b>${esc(nameOf(k, ids[0]))}</b><br>` : ""}${k === "history" ? "The whole conversation is removed." : "Notes and next steps are removed too. AI sessions about it stay in History."} You can undo this for 20 seconds.</p>`,
+      `<p>${ids.length === 1 ? `<b>${esc(nameOf(k, ids[0]))}</b><br>` : ""}${k === "history" ? "The whole conversation is removed." : k === "stories" ? "Its scores stay in History." : "Notes and next steps are removed too. AI sessions about it stay in History."} You can undo this for 20 seconds.</p>`,
       () => remove(k, ids),
       "Delete",
     );

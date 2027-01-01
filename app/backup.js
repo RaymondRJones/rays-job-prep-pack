@@ -38,6 +38,7 @@ export function validateBackup(v) {
     "autoSubmit",
     "linkedin",
     "file",
+    "stories",
   ]);
   if (d.linkedin !== undefined) check(text(d.linkedin));
   if (d.file) check(uuid.test(d.file));
@@ -51,6 +52,16 @@ export function validateBackup(v) {
   }
   check([d.target, d.profile, d.resume].every(text));
   const ids = new Set();
+  if (d.stories !== undefined) {
+    check(Array.isArray(d.stories) && d.stories.length <= 5000);
+    for (const x of d.stories) {
+      fields(x, ["id", "date", "title", "text", "lesson", "use"]);
+      check([x.title, x.text, x.lesson].every(text));
+      check(typeof x.use === "boolean" && date(x.date));
+      check(text(x.id) && uuid.test(x.id) && !ids.has(x.id));
+      ids.add(x.id);
+    }
+  }
   for (const key of ["jobs", "people", "history"]) {
     check(Array.isArray(d[key]) && d[key].length <= 20000);
     for (const x of d[key]) {
@@ -133,7 +144,13 @@ export function validateBackup(v) {
             name,
           ) ||
             (/^role:[0-8]$/.test(name) && (value === "" || uuid.test(value))) ||
-            (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
+            (parts.length === 2 &&
+              parts[0] === "reply" &&
+              uuid.test(parts[1])) ||
+            (parts.length === 3 &&
+              parts[0] === "story" &&
+              (parts[1] === "new" || uuid.test(parts[1])) &&
+              ["title", "text", "lesson"].includes(parts[2])),
         );
     }
   }
@@ -150,9 +167,11 @@ function session(s) {
     "restored",
     "job",
     "person",
+    "story",
     "decisions",
   ]);
-  for (const id of [s.job, s.person]) check(id === undefined || uuid.test(id));
+  for (const id of [s.job, s.person, s.story])
+    check(id === undefined || uuid.test(id));
   if (s.decisions !== undefined) {
     check(object(s.decisions));
     for (const [name, value] of Object.entries(s.decisions))

@@ -1,7 +1,7 @@
 // One AI session: its messages, the reply form and trying again.
 import { marked } from "./vendor/marked.esm.js";
 import { agents, webTools } from "./data.js";
-import { findQuote, shared, suggestions } from "./records.js";
+import { findQuote, shared, storyReview, suggestions } from "./records.js";
 import { on, onSubmit } from "./actions.js";
 import {
   $,
@@ -38,6 +38,7 @@ export function createConversation({
   progress,
   research,
   sessionAgent,
+  stories,
 }) {
   // Very long or malformed replies can stall the Markdown parser, so show those as text.
   // Only web searches may show links, since those are their sources.
@@ -69,6 +70,7 @@ export function createConversation({
     ["Which gap matters most?", "How should I explain the gaps?"],
     ["What changed in the last month?", "Who are the main competitors?"],
     ["Find more like these", "Only show remote roles"],
+    ["Make it shorter", "How would I use this in a cover letter?"],
   ];
   function contextView(s) {
     const { target, role, resume, input } = shared(s);
@@ -125,6 +127,9 @@ export function createConversation({
       if (sheet)
         return `${sheet}<details class="written"><summary>Answer as written</summary>${text}</details>`;
     }
+    const scored = s.index === 9 && stories.answer(s, m);
+    if (scored)
+      return `<article>${markdown(product.summary(m))}</article>${scored}<article>${markdown(storyReview(m).rest)}</article><details class="written"><summary>Answer as written</summary>${text}</details>`;
     const latest = Math.max(...suggestions(s).map((x) => x.message));
     const review =
       product.review(s, i, reviewing, changed, i === latest) ||

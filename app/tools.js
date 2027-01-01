@@ -42,6 +42,7 @@ export function createTools({
   const toolGroups = [
     ["Find and choose roles", [8, 6, 7]],
     ["Your profile", [0, 1]],
+    ["Interviews and applications", [9]],
     ["Outreach", [3]],
   ];
   function toolList() {
@@ -303,6 +304,8 @@ export function createTools({
       start(7, id);
     },
     agent(k) {
+      // Stories have a page of their own.
+      if (k === "9") return go("Stories");
       set({ agent: Number(k) });
       go("AI tools");
     },
