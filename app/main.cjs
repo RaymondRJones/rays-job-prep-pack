@@ -12,6 +12,7 @@ const fs = require("node:fs"),
   path = require("node:path");
 const { status, ask } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
+const simplify = require("./simplify.cjs");
 const childProcess = require("node:child_process");
 
 const mac = process.platform === "darwin";
@@ -169,6 +170,8 @@ else
       store.replaceWorkspace(current, replacement),
     );
     ipcMain.handle("beforeRestore", () => store.beforeRestore());
+    ipcMain.handle("saveResume", (_, value) => store.saveResume(value));
+    ipcMain.handle("loadResume", () => store.loadResume());
     ipcMain.handle("quarantine", () => store.quarantine());
     ipcMain.handle("restore", (_, bytes) => restore(bytes));
     ipcMain.handle("export", async (_, data, portable = false) => {
@@ -231,7 +234,8 @@ else
       return true;
     });
     ipcMain.handle("agents", status);
-    ipcMain.handle("model", async (_, config, id, messages) => {
+    // Runs a step in its own temporary folder, and lets the page stop it.
+    async function task(id, step) {
       // A renderer ID is only a cancellation handle. Never use it as a path.
       if (
         typeof id !== "string" ||
@@ -250,7 +254,7 @@ else
             "rayjobprep-" + require("node:crypto").randomUUID() + "-",
           ),
         );
-        return await ask(config, messages, cwd, controller.signal).finally(() =>
+        return await step(cwd, controller.signal).finally(() =>
           fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
         );
       } catch (e) {
@@ -258,7 +262,25 @@ else
       } finally {
         tasks.delete(id);
       }
-    });
+    }
+    ipcMain.handle("model", (_, config, id, messages, web) =>
+      task(id, (cwd, signal) =>
+        ask(config, messages, cwd, signal, web === true),
+      ),
+    );
+    ipcMain.handle("simplifyStatus", () =>
+      simplify.status().catch(() => "failed"),
+    );
+    ipcMain.handle("simplifyConnect", (_, id) =>
+      task(id, async (cwd, signal) => ({
+        status: await simplify.connect(signal),
+      })),
+    );
+    ipcMain.handle("simplify", (_, step, input, config, id) =>
+      task(id, (cwd, signal) =>
+        simplify.ask(step, input ?? {}, config, cwd, signal),
+      ),
+    );
     win.loadFile(path.join(__dirname, "index.html"));
   });
 app.on("window-all-closed", () => {

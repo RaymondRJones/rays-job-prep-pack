@@ -27,9 +27,12 @@ export function createApply(ui) {
   // Closing the dialog abandons the run, so late results are ignored.
   let run = 0,
     current;
+  // Roles to apply to after this one.
+  let rest = [],
+    total = 1;
   const live = (id) => id === run && dialog.open;
   const view = (title, html, submit, action) => {
-    modal(title, html, submit, action);
+    modal(title, progress() + html, submit, action);
     dialog.querySelector("form").id = "apply";
   };
   const working = (text) =>
@@ -41,7 +44,35 @@ export function createApply(ui) {
     if (dialog.open) return;
     if (current) run++;
     current = null;
+    if (rest.length)
+      toast(
+        rest.length === 1
+          ? "Stopped. 1 role was not started."
+          : "Stopped. " + rest.length + " roles were not started.",
+      );
+    rest = [];
   });
+  // Runs after the dialog has closed, which would clear the list.
+  function next() {
+    const left = rest;
+    rest = [];
+    if (left.length)
+      setTimeout(() => {
+        // Another dialog was opened meanwhile. Do not take its place.
+        if (dialog.open) return toast("Paused. Open Apply to continue.");
+        rest = left.slice(1);
+        begin(left[0]);
+      }, 60);
+  }
+  function beginAll(jobs) {
+    total = jobs.length;
+    rest = jobs.slice(1);
+    if (jobs.length) begin(jobs[0]);
+  }
+  const progress = () =>
+    total > 1
+      ? `<div class="notice">Role ${total - rest.length} of ${total}${rest.length ? btn("applySkip", "Skip this one") : ""}</div>`
+      : "";
   // Each view replaces the last one without ending the run.
   async function begin(job) {
     const id = ++run;
@@ -81,10 +112,14 @@ export function createApply(ui) {
     if (r.submitted) return finish(job, data);
     if (r.filled) {
       askLater(job, data);
+      const left = rest;
+      rest = [];
       dialog.close();
-      return toast(
+      rest = left;
+      toast(
         "Filled in. Review and submit in Chrome, then answer Did you submit?",
       );
+      return next();
     }
     if (r.blocked)
       return stop(
@@ -241,10 +276,17 @@ export function createApply(ui) {
     const record = data.jobs.find((j) => j.id === job.id);
     if (record?.status === "Saved")
       update(record, { status: "Applied", date: day() });
-    if (current?.job === job) dialog.close();
+    const mine = current?.job === job,
+      left = rest;
+    if (mine) {
+      rest = [];
+      dialog.close();
+      rest = left;
+    }
     save();
     render();
     toast("Applied to " + job.company);
+    if (mine) next();
   }
   function manage() {
     const data = getData(),
@@ -271,8 +313,21 @@ export function createApply(ui) {
       },
     );
   }
+  function skip() {
+    const left = rest;
+    rest = [];
+    dialog.close();
+    rest = left;
+    next();
+  }
   return {
-    begin,
+    begin: (job) => {
+      total = 1;
+      rest = [];
+      return begin(job);
+    },
+    beginAll,
+    skip,
     manage,
     done: () => finish(current.job, current.data),
     fillOnly: () => accept(current.shown, false),

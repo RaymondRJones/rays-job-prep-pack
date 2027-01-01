@@ -74,7 +74,7 @@ Small next steps that also need no backend: run resume checks for several roles 
 
 | Idea                              | What it needs                                                         |
 | --------------------------------- | --------------------------------------------------------------------- |
-| Job discovery                     | A licensed job source, network access and a privacy decision          |
+| Automatic job discovery           | A licensed job source. **Find roles** searches the web when asked     |
 | Fill in a role from its link      | Requests to job boards. Greenhouse has a public API, other sites vary |
 | Contact lookup                    | A contact data provider, with consent and cost questions              |
 | Sending messages                  | Email sign-in and an approval step for each message                   |

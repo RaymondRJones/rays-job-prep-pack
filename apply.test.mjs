@@ -230,6 +230,32 @@ try {
   assert.notEqual(await p.locator("[name=date]").inputValue(), "2026-01-02");
   await p.keyboard.press("Escape");
 
+  // Several roles run one after another from a single button.
+  for (const company of ["Hooli", "Stark"]) {
+    await click("edit:jobs");
+    await fill("name", "Engineer");
+    await fill("company", company);
+    await fill("channel", url(company));
+    await p.locator("dialog .primary").click();
+  }
+  await click("nav:Apply");
+  await p.getByText("2 of 2 selected").waitFor();
+  const before = sent.length;
+  await click("hub-apply");
+  assert.match(await p.locator("dialog").innerText(), /one after another/);
+  assert.equal(sent.length, before);
+  extension();
+  await p.locator("dialog .primary").click();
+  await p.getByText("Role 1 of 2").waitFor();
+  await p.getByText("Role 2 of 2").waitFor();
+  await p.getByText("No jobs waiting").waitFor();
+  assert.deepEqual(
+    sent
+      .slice(before)
+      .map((x) => x.company)
+      .sort(),
+    ["Hooli", "Stark"],
+  );
   await click("nav:Profile");
   await click("answers");
   await p.getByText("Acme only").first().waitFor();

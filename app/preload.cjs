@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld("api", {
       "applyStart",
       "applyResume",
       "applyFill",
+      "saveResume",
+      "loadResume",
+      "simplifyStatus",
+      "simplifyConnect",
+      "simplify",
     ].map((key) => [key, (...args) => ipcRenderer.invoke(key, ...args)]),
   ),
 });

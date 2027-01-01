@@ -2,8 +2,18 @@ import icons from "./vendor/icons.js";
 import version from "./vendor/version.js";
 import { validateBackup } from "./backup.js";
 import { createApply } from "./apply.js";
+import { createHub } from "./hub.js";
+import { showPdf } from "./viewer.js";
 import { marked } from "./vendor/marked.esm.js";
-import { agents, day, empty, example, prompt } from "./data.js";
+import {
+  agents,
+  day,
+  empty,
+  example,
+  prompt,
+  retired,
+  webTools,
+} from "./data.js";
 import {
   active,
   applied,
@@ -14,16 +24,19 @@ import {
   findQuote,
   linked,
   logged,
+  openings,
   openSuggestions,
   quiet,
   reached,
   sends,
   steps,
+  suggested,
   suggestions,
   unsent,
   update,
 } from "./records.js";
 import { createViews } from "./product.js";
+import { linkedinUrl, readable, readFile } from "./resume.js";
 const $ = (s) => document.querySelector(s);
 const main = $("main"),
   dialog = $("dialog");
@@ -131,8 +144,13 @@ const agentConfig = (c) =>
   providers.includes(c?.provider)
     ? { provider: c.provider, model: c.model || "" }
     : { provider: "", model: "" };
+// Claude models are short names such as "sonnet".
+const modelName = (id) =>
+  /^[a-z]+$/.test(id) ? id[0].toUpperCase() + id.slice(1) : id;
 const agentName = (c) =>
-  c.provider ? c.provider + (c.model ? " · " + c.model : "") : "Connect agent";
+  c.provider
+    ? c.provider + (c.model ? " · " + modelName(c.model) : "")
+    : "Connect agent";
 const valid = (v) => {
   try {
     validate(v);
@@ -178,7 +196,20 @@ let data = state.real,
   range = [7, 14, 30].includes(state.prefs.range) ? state.prefs.range : 7,
   // The record open in the details pane, and which suggestions are listed.
   shown = "",
-  reviewing = "open";
+  reviewing = "open",
+  // Whether the resume in a review shows the new wording.
+  changed = false;
+// The resume PDF. An imported one waits here until the profile is saved.
+let resumeFile = null,
+  newFile = null;
+if (state.real.file)
+  api.loadResume().then(
+    (file) => {
+      resumeFile = file;
+      if (page === "Profile" || session) drawSheets();
+    },
+    () => {},
+  );
 // Sessions that finished while another page was open.
 const unseen = new Set();
 // Running session IDs and when each one started.
@@ -238,6 +269,7 @@ const dropDrafts = (prefix) => {
 };
 const nav = [
   ["Overview", "layout-dashboard"],
+  ["Apply", "rocket"],
   ["Applications", "briefcase-business"],
   ["Outreach", "send"],
   ["AI tools", "sparkles"],
@@ -263,10 +295,10 @@ function sidebar() {
   $("aside").innerHTML =
     `<div class="brand"><img src="icon.svg" alt=""><div>RayJobPrep<span class="version">v${esc(version)}</span></div></div>
     <button type="button" class="find" data-do="palette">${icon("search")}<span>Search</span><kbd>${shortcut("K")}</kbd></button>
-    <nav aria-label="Main">${nav.map(([name, i], j) => (j === 3 ? "<small>Prepare</small>" : "") + `<button type="button" class="${page === name ? "active" : ""}" data-do="nav:${name}">${icon(i)}${name}${name === "History" ? mark : ""}</button>`).join("")}</nav>
+    <nav aria-label="Main">${nav.map(([name, i], j) => (j === 4 ? "<small>Prepare</small>" : "") + `<button type="button" class="${page === name ? "active" : ""}" data-do="nav:${name}">${icon(i)}${name}${name === "History" ? mark : ""}</button>`).join("")}</nav>
  <div class="spacer"></div>${demo() || (unused && page !== "Overview") ? btn("demo", demo() ? "Exit sample data" : "Try sample data", demo() ? "log-out" : "panels-top-left") : ""}
  ${btn("backup", "Local data", "database")}
- <button type="button" data-do="config" class="model">${icon("cpu")}<span>AI agent<b>${esc(agentName(state.config))}</b></span>${icon("chevrons-up-down", 14)}</button>`;
+ <button type="button" data-do="config" class="model">${icon("cpu")}<span>AI agent<b>${esc(agentName(state.config) + (state.config.provider && !state.config.model ? " · Choose a model" : ""))}</b></span>${icon("chevrons-up-down", 14)}</button>`;
   $("aside .active")?.setAttribute("aria-current", "page");
   if (focused) $(`aside [data-do="${focused}"]`)?.focus();
 }
@@ -274,7 +306,7 @@ function sidebar() {
 function hold(root) {
   const el = document.activeElement;
   if (!root.contains(el)) return () => {};
-  const name = ["pick", "do", "status", "bulk", "next", "message"].find(
+  const name = ["pick", "do", "status", "bulk", "next", "message", "job"].find(
     (n) => el.dataset[n],
   );
   // The details pane repeats some controls of the list.
@@ -305,6 +337,7 @@ function render() {
       : "") +
     {
       Overview: overview,
+      Apply: () => hub.page(),
       Applications: tracker,
       Outreach: tracker,
       "AI tools": tools,
@@ -315,9 +348,32 @@ function render() {
   if (session) enhance();
   tick();
   restore();
+  drawSheets();
+}
+// Put the real PDF in place of the text version, where there is one.
+async function drawSheets() {
+  const el = main.querySelector("[data-sheet]");
+  const file =
+    newFile ?? (resumeFile?.id === state.real.file ? resumeFile : null);
+  if (!el || !file || demo()) return;
+  const i = el.dataset.sheet,
+    text = drafts()["profile:resume"] ?? data.resume;
+  const marks = i ? product.marks(session, Number(i), changed) : [];
+  try {
+    const r = await showPdf(el, file, marks, text);
+    if (r && !i && !r.same && el.isConnected)
+      el.insertAdjacentHTML(
+        "afterend",
+        '<p class="hint">The saved text was edited since this PDF was added. AI tools use the text, so check Edit text.</p>',
+      );
+  } catch (e) {
+    // The text version stays in place.
+    console.warn(e);
+  }
 }
 function go(next) {
   page = next;
+  editing.clear();
   document.title = next + " · RayJobPrep";
   query = "";
   filter = listFilter();
@@ -334,9 +390,8 @@ function land() {
   if (document.activeElement === document.body) main.focus();
 }
 const toolGroups = [
+  ["Find and choose roles", [8, 6, 7]],
   ["Your profile", [0, 1]],
-  ["Before you apply", [6]],
-  ["Interviews", [4, 2, 5]],
   ["Outreach", [3]],
 ];
 function toolList() {
@@ -348,7 +403,9 @@ function toolList() {
             const [name, glyph, text] = agents[i];
             return `<button type="button" class="item" data-do="agent:${i}">${icon(glyph)}<span><b>${name}</b><p>${text}</p></span>${icon("chevron-right")}</button>`;
           })
-          .join("")}</section>`,
+          .join(
+            "",
+          )}${list.includes(8) ? `<button type="button" class="item" data-do="nav:Apply">${icon("rocket")}<span><b>Apply with Simplify</b><p>Get your job matches and apply to the ones you pick.</p></span>${icon("chevron-right")}</button>` : ""}</section>`,
     )
     .join("");
 }
@@ -424,6 +481,7 @@ const product = createViews({
   statuses: (k) => statuses(k),
   isAbout: (s, k, x) => isAbout(s, k, x),
   sessionRow: (s) => sessionRow(s),
+  known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
 });
 function overview() {
   if (!data.jobs.length && !data.people.length) return welcome();
@@ -483,14 +541,23 @@ function welcome() {
       state.config.provider,
     ],
     [
-      "edit:jobs",
-      "Track your first role",
-      "Add its job description to practice for it.",
+      "agent:8",
+      "Find your first roles",
+      "Let AI search the web for openings that fit your target role.",
       false,
     ],
   ];
   const next = path.findIndex((step) => !step[3]);
-  return `<section class="welcome"><div><h1>Run your job search from one place</h1><p>Track applications and recruiter conversations, always see the next step, and get coaching from the AI agent you already use.</p><p>Everything is stored encrypted on this computer.</p>${btn("demo", "Explore sample data", "panels-top-left")}</div><div class="path"><h2>Get started</h2>${path.map(([action, title, text, done], i) => `<button data-do="${action}" class="${done ? "done" : i === next ? "next" : ""}"><i>${done ? icon("check", 12) : ""}</i><span><b>${title}</b><p>${text}</p></span>${done ? "<em>Done</em>" : icon("chevron-right")}</button>`).join("")}</div></section>`;
+  return `<section class="welcome"><div><h1>Run your job search from one place</h1><p>Track applications and recruiter conversations, always see the next step, and get coaching from the AI agent you already use.</p><p>Everything is stored encrypted on this computer.</p>${btn("demo", "Explore sample data", "panels-top-left")}</div><div class="path"><h2>Get started</h2>${path.map(([action, title, text, done], i) => `<button type="button" data-do="${action}" class="${done ? "done" : i === next ? "next" : ""}"><i>${done ? icon("check", 12) : ""}</i><span><b>${title}</b><p>${text}</p></span>${done ? "<em>Done</em>" : icon("chevron-right")}</button>`).join("")}${btn("edit:jobs", "Or add a role yourself", "", "link")}</div></section>`;
+}
+// Setup runs from resume to agent to first role without going back to Overview.
+const starting = () => !demo() && !data.jobs.length && !data.people.length;
+function nextStep() {
+  if (!starting()) return;
+  if (!data.resume.trim()) return page === "Profile" || go("Profile");
+  if (!state.config.provider) return configure();
+  agent = 8;
+  go("AI tools");
 }
 // Messages belong to the workspace they came from.
 function forget() {
@@ -507,7 +574,7 @@ const dueLabel = (d) =>
 function reminder(x) {
   const title = x.next || "Follow up",
     at = `${x.k}:${x.id}`;
-  return `<div class="line task"><button type="button" class="remind" data-do="edit:${at}">${icon(x.k === "jobs" ? "briefcase-business" : "send")}<span><b>${esc(title)}</b><p>${esc(x.company + " · " + x.name)}</p></span>${dueLabel(x.due)}</button>${x.k === "jobs" && ["Screening", "Interview"].includes(x.status) ? `<button type="button" class="link prepare" data-do="prepare:${at}" aria-label="Prepare for ${esc(x.company)}">Prepare</button>` : ""}${when(x) < 2 ? action("snooze:" + at, "Move to tomorrow: " + title, "alarm-clock-plus") : ""}${action("done:" + at, "Mark done: " + title, "check")}</div>`;
+  return `<div class="line task"><button type="button" class="remind" data-do="edit:${at}">${icon(x.k === "jobs" ? "briefcase-business" : "send")}<span><b>${esc(title)}</b><p>${esc(x.company + " · " + x.name)}</p></span>${dueLabel(x.due)}</button>${x.k === "jobs" && ["Screening", "Interview"].includes(x.status) ? `<button type="button" class="link prepare" data-do="prepare:${at}" aria-label="Research ${esc(x.company)}">Research</button>` : ""}${when(x) < 2 ? action("snooze:" + at, "Move to tomorrow: " + title, "alarm-clock-plus") : ""}${action("done:" + at, "Mark done: " + title, "check")}</div>`;
 }
 function chart(...series) {
   const days = Array.from({ length: range }, (_, i) => day(i - range + 1));
@@ -572,6 +639,9 @@ function tracker() {
               : "Search name, company or notes",
           )
         : "") +
+        (jobs && data.jobs.length
+          ? btn("agent:8", "Find roles", "search")
+          : "") +
         (data[key()].length
           ? btn(
               "edit:" + key(),
@@ -725,8 +795,9 @@ function rows() {
       ? blank(
           "briefcase-business",
           "No applications yet",
-          "Save a role you like or log one you have applied to.",
-          btn("edit:jobs", "Add application", "plus", "primary"),
+          "Let AI search for openings, or add a role yourself.",
+          btn("agent:8", "Find roles", "search", "primary") +
+            btn("edit:jobs", "Add application", "plus"),
         )
       : blank(
           "send",
@@ -1037,7 +1108,7 @@ function edit(k, id, fresh = {}) {
           '<span class="spacer"></span>' +
           btn(
             "prep:" + k + ":" + id,
-            jobs ? "Save & prepare for interview" : "Save & draft message",
+            jobs ? "Save & research company" : "Save & draft message",
             "sparkles",
           )
       : "",
@@ -1055,11 +1126,10 @@ function edit(k, id, fresh = {}) {
   form.dataset.draft = draft;
   const { status, date } = form.elements;
   const prepare = dialog.querySelector('[data-do^="prep:jobs"]');
-  // Simplify helps before an application is sent, and preparation after it.
+  // Simplify only helps before an application is sent.
   const apply = () => {
     if (jobs) $(".simplify").hidden = status.value !== "Saved";
-    if (prepare)
-      prepare.hidden = !["Applied", ...stakes].includes(status.value);
+    if (prepare) prepare.hidden = closed.includes(status.value);
   };
   const warn = () => {
     const value = (name) => form.elements[name].value;
@@ -1183,6 +1253,8 @@ function dismissRole(x) {
 // Open a tool with a record already chosen.
 function start(tool, job, text) {
   agent = tool;
+  // Text about one company must not be sent with another.
+  if (tool === 7 && drafts()["role:7"] !== job) delete drafts()["tool:7"];
   if (job) drafts()["role:" + tool] = job;
   else delete drafts()["role:" + tool];
   if (text !== undefined) drafts()["tool:" + tool] = text;
@@ -1210,7 +1282,10 @@ const commands = () => [
   ["edit:jobs", "Add application", "plus"],
   ["edit:people", "Add contact", "plus"],
   ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
-  ...agents.map(([name, i], j) => ["agent:" + j, name, i, "AI tool"]),
+  ...agents
+    .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
+    .filter((_, j) => !retired.includes(j)),
+  ["linkedin", "Open my LinkedIn", "external-link"],
   ["config", "Choose AI agent", "cpu"],
   ["backup", "Local data and backups", "database"],
   ["demo", demo() ? "Exit sample data" : "Open sample data", "panels-top-left"],
@@ -1307,12 +1382,10 @@ async function configure() {
     (v) => {
       if (!ready(list.find((a) => a.name === v.provider)))
         return toast("Set up " + v.provider + " first, then check again.");
-      state.config = {
-        provider: v.provider,
-        model: v.model === "Default" ? "" : v.model,
-      };
+      state.config = { provider: v.provider, model: v.model };
       commit();
-      toast(v.provider + " selected");
+      toast(agentName(state.config) + " selected");
+      if (["Overview", "Profile"].includes(page)) nextStep();
     },
     "Use agent",
   );
@@ -1322,12 +1395,17 @@ async function configure() {
     );
     $('[data-do="testAgent"]').disabled = !ready(a);
     $("#connection").textContent = "";
-    $("#models").innerHTML = select(
-      "Model",
-      "model",
-      ["Default", ...a.models],
-      a.name === state.config.provider ? state.config.model : "",
-    );
+    const now = a.name === state.config.provider ? state.config.model : "";
+    const models = a.models.map((m, i) => [
+      m.id,
+      m.name + (i ? "" : ", suggested"),
+    ]);
+    if (now && !models.some(([id]) => id === now))
+      models.unshift([now, modelName(now)]);
+    // Only when the agent cannot say which models it has.
+    if (!models.length) models.push(["", "Chosen by " + a.name]);
+    $("#models").innerHTML =
+      `<label>Model<select name="model">${models.map(([id, name]) => `<option value="${esc(id)}" ${id === now ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
   };
   $(".providers").onchange = showModels;
   $("#models").onchange = () => ($("#connection").textContent = "");
@@ -1337,7 +1415,7 @@ async function testAgent(button) {
   const form = button.form;
   const status = $("#connection");
   const { provider, model } = Object.fromEntries(new FormData(form));
-  const config = { provider, model: model === "Default" ? "" : model };
+  const config = { provider, model };
   const id = uuid();
   const stop = () => api.cancel(id);
   dialog.addEventListener("close", stop, { once: true });
@@ -1363,22 +1441,32 @@ async function testAgent(button) {
   }
 }
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
-const profileFields = ["target", "resume", "profile"];
+const profileFields = ["target", "resume", "profile", "linkedin"];
+// Long text is shown as a page until someone wants to edit it.
+let editing = new Set();
+function paper(label, name, value, hint) {
+  const shown = value.trim() && !editing.has(name);
+  return `<div class="doc"><div class="row"><label for="text-${name}">${label}</label>${value.trim() ? btn("editText:" + name, shown ? "Edit text" : "Preview", shown ? "pencil" : "eye", "link") : ""}</div>${shown ? `<div class="desk" ${name === "resume" ? 'data-sheet=""' : ""} tabindex="0" role="region" aria-label="${label} preview"><div class="paper">${readable(value, esc)}</div></div>` : ""}<textarea id="text-${name}" name="${name}" placeholder="${esc(hint)}" ${shown ? "hidden" : ""}>${esc(value)}</textarea></div>`;
+}
+const linkedinHelp = () =>
+  `<div class="steps">${btn("linkedin", "Open my LinkedIn in Chrome", "external-link")}<p>On your profile, choose <b>Resources</b> or <b>More</b>, then <b>Save to PDF</b>. Import that file here, or copy and paste the text.</p></div>`;
 const unsavedProfile = () =>
   profileFields.some(
-    (name) => (drafts()["profile:" + name] ?? data[name]) !== data[name],
+    (name) =>
+      (drafts()["profile:" + name] ?? data[name] ?? "") !== (data[name] ?? ""),
   );
 function profile() {
-  const value = (name) => drafts()["profile:" + name] ?? data[name];
+  const value = (name) => drafts()["profile:" + name] ?? data[name] ?? "";
   return (
     heading(
       "Profile",
-      "Every AI tool starts from this. It is only sent when you start a session.",
+      starting()
+        ? "Step 1 of 3. Add your resume, then connect an AI agent and find roles."
+        : "Your AI tools start from this. It is only sent when you start a session.",
     ) +
-    `<form id="profile" class="stack">${field("Target role", "target", value("target"), "text", 'placeholder="For example, Senior Backend Engineer"')}
- <div class="pair"><div>${area("Resume", "resume", value("resume"), "Paste your resume or import a file.")}<div class="row"><small data-count="resume"></small>${btn("copyResume", "Copy", "copy", "link")}</div>${upload()}</div>
- <div>${area("LinkedIn profile", "profile", value("profile"), "Paste your headline, About section and experience.")}<div class="row"><small data-count="profile"></small></div></div></div>
- <footer>${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">Save profile</button></footer></form>`
+    `<form id="profile" class="stack"><div class="pair"><div class="source">${paper("Resume", "resume", value("resume"), "Paste your resume or import a file.")}<div class="row"><small data-count="resume"></small>${btn("copyResume", "Copy", "copy", "link")}</div>${upload("resume", "resume")}</div>
+ <div class="source">${field("Target role", "target", value("target"), "text", 'placeholder="For example, Senior Backend Engineer"')}${field("LinkedIn link", "linkedin", value("linkedin"), "text", 'placeholder="linkedin.com/in/your-name"')}${paper("LinkedIn profile", "profile", value("profile"), "Paste your headline, About section and experience.")}<div class="row"><small data-count="profile"></small></div>${upload("profile", "LinkedIn PDF")}${linkedinHelp()}</div></div>
+ <footer>${btn("answers", "Saved answers (" + (data.answers?.length || 0) + ")", "list-checks")}<span id="saved" role="status"></span>${btn("revert", "Discard changes", "", "link")}<button class="primary">${starting() ? "Save and continue" : "Save profile"}</button></footer></form>`
   );
 }
 function profileState() {
@@ -1394,64 +1482,8 @@ function profileState() {
     el.textContent = n + (n === 1 ? " word" : " words");
   }
 }
-function upload() {
-  return `<label class="drop">${icon("upload")}<span><b>Import resume</b> or drop it here. PDF, DOCX, TXT or MD.</span><input id="file" type="file" accept=".pdf,.docx,.txt,.md"></label>`;
-}
-async function readFile(file) {
-  if (file.size > 12000000) throw Error("Choose a file under 12 MB.");
-  if (/\.pdf$/i.test(file.name)) {
-    const pdf = await import("./vendor/pdf.min.mjs");
-    pdf.GlobalWorkerOptions.workerSrc = new URL(
-      "./vendor/pdf.worker.min.mjs",
-      import.meta.url,
-    ).href;
-    const loading = pdf.getDocument({
-      data: await file.arrayBuffer(),
-      isEvalSupported: false,
-    });
-    try {
-      const doc = await loading.promise;
-      if (doc.numPages > 100) throw Error("PDF page limit");
-      let text = "";
-      for (let i = 1; i <= doc.numPages; i++) {
-        const content = await (await doc.getPage(i)).getTextContent();
-        text +=
-          content.items.map((t) => t.str + (t.hasEOL ? "\n" : " ")).join("") +
-          "\n";
-        if (text.length > 500000) throw Error("Document text limit");
-      }
-      return text.trim();
-    } finally {
-      await loading.destroy();
-    }
-  }
-  if (/\.docx$/i.test(file.name)) {
-    let found = false;
-    const xml = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()), {
-      filter: (x) => {
-        if (x.name !== "word/document.xml") return false;
-        if (found || x.originalSize > 8000000)
-          throw Error("Invalid document size");
-        found = true;
-        return true;
-      },
-    })["word/document.xml"];
-    const doc = new DOMParser().parseFromString(
-      fflate.strFromU8(xml),
-      "application/xml",
-    );
-    // Text boxes are stored twice, so skip the fallback copy.
-    const text = (node) => {
-      if (["mc:Fallback", "w:pPr"].includes(node.nodeName)) return "";
-      if (node.nodeName === "w:t") return node.textContent;
-      if (node.nodeName === "w:tab") return "\t";
-      if (["w:br", "w:cr"].includes(node.nodeName)) return "\n";
-      const inner = [...node.children].map(text).join("");
-      return node.nodeName === "w:p" ? inner + "\n" : inner;
-    };
-    return text(doc.documentElement).trim();
-  }
-  return file.text();
+function upload(into, name) {
+  return `<label class="drop">${icon("upload")}<span><b>Import ${name}</b> or drop it here. PDF, DOCX, TXT or MD.</span><input ${into === "profile" ? "" : 'id="file"'} data-into="${into}" type="file" accept=".pdf,.docx,.txt,.md"></label>`;
 }
 
 function tools() {
@@ -1470,15 +1502,26 @@ function tools() {
       "",
       btn("nav:AI tools", "All tools", "arrow-left", "link"),
     ) +
-    setupNotice(agent === 0) +
-    `<form id="run" class="stack">
- <label>${agent === 3 ? "Related application (optional)" : "Application"}<select name="role"><option value="">${agent === 6 ? "Choose a role" : "None, use my target role"}${agent !== 6 && data.target ? ": " + esc(data.target) : ""}</option>${data.jobs.map((j) => `<option value="${j.id}" ${role === j.id ? "selected" : ""}>${esc(j.name + " · " + j.company)}</option>`).join("")}</select></label>
- ${area(label, "input", drafts()["tool:" + agent] ?? (agent === 0 ? data.resume : agent === 1 ? data.profile : ""), hints[agent])}
- ${agent === 0 ? upload() : ""}
+    setupNotice(agent === 0 || webTools.includes(agent)) +
+    `<form id="run" class="stack source${agent === 8 ? " short" : ""}">
+ ${agent === 8 ? (data.target ? "" : field("Target role", "target", "", "text", 'required placeholder="For example, Senior Backend Engineer"')) : `<label>${agent === 3 ? "Related application (optional)" : "Application"}<select name="role"><option value="">${agent > 5 ? "Choose a role" : "None, use my target role"}${agent < 6 && data.target ? ": " + esc(data.target) : ""}</option>${data.jobs.map((j) => `<option value="${j.id}" ${role === j.id ? "selected" : ""}>${esc(j.name + " · " + j.company)}</option>`).join("")}</select></label>`}
+ ${agent === 1 ? linkedinHelp() : ""}
+ ${(agent < 2 ? paper : area)(label, "input", toolText(role), hints[agent])}
+ ${agent < 2 ? upload("input", agent ? "LinkedIn PDF" : "resume") : ""}
  ${agent < 2 && !data[profileFields[agent + 1]] ? '<label class="check"><input type="checkbox" name="keep" checked>Save this to my profile for the other tools</label>' : ""}
  ${sent(role)}
  <footer><button type="button" class="link" data-do="config">${icon("cpu")}<span id="modelName">${esc(agentName(state.config))}</span></button><button class="primary">${action}</button></footer></form>`
   );
+}
+function toolText(role) {
+  const kept = drafts()["tool:" + agent];
+  if (kept !== undefined) return kept;
+  if (agent === 0) return data.resume;
+  if (agent === 1) return data.profile;
+  if (agent === 7) return data.jobs.find((j) => j.id === role)?.notes ?? "";
+  // Searches are repeated, so start from the last one.
+  const last = agent === 8 && data.history.find((s) => s.index === 8);
+  return last ? shared(last).input : "";
 }
 const hints = [
   "Paste your resume or import a file.",
@@ -1488,31 +1531,60 @@ const hints = [
   "For example: 45 minute system design round with the platform team",
   "Paste the transcript of a mock system design interview.",
   "For example: is my Kubernetes experience enough?",
+  "Paste the job posting, or leave this empty to research the company only.",
+  "For example: remote in the US or hybrid in Austin, $150k or more, no agencies",
 ];
 // Exactly what leaves this computer, so nobody has to guess.
 function sent(id) {
   const job = data.jobs.find((j) => j.id === id);
   const who = job && job.name + " at " + job.company;
+  const web = webTools.includes(agent);
   // Each item is the text, its mark, and an optional way to fix it.
   const items = [
-    ["The text above", "check"],
-    data.target
-      ? ["Target role: " + data.target, "check"]
+    [
+      agent === 7
+        ? "The text above. It may include your own notes, so remove anything private"
+        : "The text above",
+      "check",
+    ],
+    ...(web
+      ? [
+          agent === 7
+            ? job
+              ? [who, "check"]
+              : ["No role chosen yet", "missing"]
+            : [
+                "Target role" + (data.target ? ": " + data.target : ""),
+                "check",
+              ],
+          ["Your agent searches the web with this", "search"],
+          ["Not sent: your resume, LinkedIn text and contacts", "minus"],
+        ]
+      : []),
+    ...(web
+      ? []
       : [
-          "No target role yet",
-          "missing",
-          btn("nav:Profile", "Add it", "", "link"),
-        ],
-    !job
-      ? ["No application selected", "minus"]
-      : job.notes?.trim()
-        ? [who + ", with " + words(job.notes) + " words of notes", "check"]
-        : [
-            who + " has no job description, so advice will be general",
-            "missing",
-            btn("edit:jobs:" + id, "Add it", "", "link"),
-          ],
-    ...(agent === 0 || agent === 5
+          data.target
+            ? ["Target role: " + data.target, "check"]
+            : [
+                "No target role yet",
+                "missing",
+                btn("nav:Profile", "Add it", "", "link"),
+              ],
+          !job
+            ? ["No application selected", "minus"]
+            : job.notes?.trim()
+              ? [
+                  who + ", with " + words(job.notes) + " words of notes",
+                  "check",
+                ]
+              : [
+                  who + " has no job description, so advice will be general",
+                  "missing",
+                  btn("edit:jobs:" + id, "Add it", "", "link"),
+                ],
+        ]),
+    ...(agent === 0 || agent === 5 || web
       ? []
       : [
           data.resume
@@ -1524,7 +1596,7 @@ function sent(id) {
               ],
         ]),
   ];
-  return `<section class="sent"><h2>Sent to your agent when you start</h2><ul>${items.map(([text, mark, fix = ""]) => `<li class="${mark}">${icon(mark === "missing" ? "circle-exclamation-point" : mark, 14)}<span>${esc(text)}</span>${fix}</li>`).join("")}</ul><details><summary>Instructions for this tool</summary><p>${esc(prompt(agent, "", null, data)[0].content)}</p></details></section>`;
+  return `<section class="sent"><h2>Sent to your agent when you start</h2><ul>${items.map(([text, mark, fix = ""]) => `<li class="${mark === "search" ? "minus" : mark}">${icon(mark === "missing" ? "circle-exclamation-point" : mark, 14)}<span>${esc(text)}</span>${fix}</li>`).join("")}</ul><details><summary>Instructions for this tool</summary><p>${esc(prompt(agent, "", null, data)[0].content)}</p></details></section>`;
 }
 // What is missing before the tools can give useful answers.
 function setup(own) {
@@ -1651,15 +1723,17 @@ function historyPage() {
   );
 }
 // Very long or malformed replies can stall the Markdown parser, so show those as text.
-function markdown(text) {
+// Only web searches may show links, since those are their sources.
+function markdown(text, links) {
   try {
     if (text.length > 20000) throw Error();
     return DOMPurify.sanitize(marked.parse(text), {
       ALLOWED_TAGS:
-        "p strong em ol ul li h1 h2 h3 h4 hr br blockquote code pre table thead tr th td tbody".split(
-          " ",
-        ),
-      ALLOWED_ATTR: [],
+        "p strong em ol ul li h1 h2 h3 h4 hr br blockquote code pre table thead tr th td tbody"
+          .split(" ")
+          .concat(links ? "a" : []),
+      ALLOWED_ATTR: links ? ["href"] : [],
+      ALLOWED_URI_REGEXP: /^https?:\/\//i,
     });
   } catch {
     return `<pre>${esc(text)}</pre>`;
@@ -1668,7 +1742,7 @@ function markdown(text) {
 const followUps = [
   [
     "Which keywords am I missing for this role?",
-    "Show the full improved resume",
+    "Write a summary for my target role",
   ],
   ["Give me three headline options", "Shorten the About section"],
   ["Give me a hint", "Finish the interview and debrief me"],
@@ -1676,6 +1750,8 @@ const followUps = [
   ["Ask me the hardest question", "Which gap should I work on first?"],
   ["Turn this into a study plan", "What would a senior answer add?"],
   ["Which gap matters most?", "How should I explain the gaps?"],
+  ["What changed in the last month?", "Who are the main competitors?"],
+  ["Find more like these", "Only show remote roles"],
 ];
 function contextView(s) {
   const { target, role, resume, input } = shared(s);
@@ -1723,10 +1799,13 @@ function conversation() {
 }
 // Suggestions come first. The full text stays one click away.
 function answer(s, m, i) {
-  const text = `<article>${markdown(m.content)}</article>`;
-  const review = product.review(s, i, reviewing);
+  const text = `<article>${markdown(m.content, webTools.includes(s.index))}</article>`;
+  const latest = Math.max(...suggestions(s).map((x) => x.message));
+  const review =
+    product.review(s, i, reviewing, changed, i === latest) ||
+    product.roles(s, i);
   return review
-    ? `<article>${markdown(product.summary(m))}</article>${review}<details class="written"><summary>Full written review</summary>${text}</details>`
+    ? `<article>${markdown(product.summary(m))}</article>${review}<details class="written"><summary>${s.index === 8 ? "Full answer" : "Full written review"}</summary>${text}</details>`
     : text;
 }
 function failure(s) {
@@ -1751,6 +1830,12 @@ function tick() {
 }
 setInterval(tick, 1000);
 function enhance() {
+  // The address is shown, so a link cannot pretend to go somewhere else.
+  for (const a of main.querySelectorAll("article a[href]")) {
+    a.title = a.href;
+    if (a.textContent.trim() === a.getAttribute("href"))
+      a.textContent = new URL(a.href).hostname.replace(/^www\./, "");
+  }
   const resume = session.index === 6 ? shared(session).resume : "";
   for (const table of main.querySelectorAll("article table")) {
     const wrap = document.createElement("div");
@@ -1782,6 +1867,120 @@ function enhance() {
       }
     }
   }
+}
+// Save openings the search found, as roles to decide on.
+function saveRoles(i, n) {
+  const store = data,
+    found = openings(session, i).filter((_, at) => n === undefined || at === n);
+  const added = [];
+  for (const { name, company, location, pay, posted, why, channel } of found) {
+    const x = { id: uuid(), name, company, location, pay, channel };
+    if (duplicateOf(x, [...store.jobs, ...added])) continue;
+    update(x, { date: day(), due: "", next: "", notes: "", status: "Saved" });
+    const note = [posted && "Posted " + posted + ".", why]
+      .filter(Boolean)
+      .join(" ");
+    Object.assign(
+      x,
+      logged(x, { at: day(), note: ("Found by AI. " + note).trim() }),
+    );
+    added.push(x);
+  }
+  store.jobs.unshift(...added);
+  save();
+  render();
+  toast(
+    added.length === 1
+      ? added[0].name + " at " + added[0].company + " saved"
+      : added.length + " roles saved",
+    [
+      [
+        "View",
+        () => {
+          go("Applications");
+          filter = "Saved";
+          render();
+        },
+      ],
+      ...undoable(
+        () => (store.jobs = store.jobs.filter((x) => !added.includes(x))),
+      ),
+    ],
+  );
+}
+const agentPage = () => (page === "AI tools" ? agent : null);
+// Store the PDF with the resume it belongs to, or forget it with the resume.
+function keepFile() {
+  if (demo()) return;
+  const file = data.resume.trim() ? newFile : { bytes: null };
+  newFile = null;
+  if (!file) return;
+  resumeFile = file.bytes ? file : null;
+  data.file = file.bytes ? file.id : "";
+  api
+    .saveResume(resumeFile)
+    .catch(() => problem("The PDF could not be stored. Its text is saved."));
+}
+// Show a mark and its suggestion together.
+function showMark(key) {
+  const x = suggestions(session).find((x) => x.key === key);
+  if (x && x.state !== reviewing) {
+    reviewing = x.state;
+    render();
+  }
+  for (const el of main.querySelectorAll(".on")) el.classList.remove("on");
+  for (const el of [
+    main.querySelector(`.desk [data-mark="${key}"]`),
+    main.querySelector(`.suggestion[data-key="${key}"]`),
+  ]) {
+    el?.classList.add("on");
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+// The saved resume with every change that needs nothing from the user.
+function acceptAll() {
+  const store = data,
+    s = session,
+    before = store.resume,
+    decided = s.decisions,
+    kept = { ...drafts() };
+  const base = product.baseText(s, suggestions(s));
+  const list = suggestions(s).filter(
+    (x) =>
+      x.state === "open" &&
+      !gaps.test(x.after) &&
+      // Later answers can rewrite the same bullet. Use what is on screen.
+      x.message === Math.max(...suggestions(s).map((x) => x.message)),
+  );
+  const { text, used } = suggested(base, list);
+  store.resume = text;
+  delete drafts()["profile:resume"];
+  delete drafts()["tool:0"];
+  s.decisions = { ...decided };
+  for (const x of used) s.decisions[x.key] = "accepted";
+  commit();
+  toast(
+    used.length === 1 ? "1 change accepted" : used.length + " changes accepted",
+    undoable(() => {
+      if (store.resume !== text)
+        return problem("Your resume changed since, so it was left as it is.");
+      store.resume = before;
+      for (const name of ["profile:resume", "tool:0"])
+        if (kept[name] !== undefined) store.drafts[name] ??= kept[name];
+      if (decided) s.decisions = decided;
+      else delete s.decisions;
+    }),
+  );
+}
+async function openLinkedin() {
+  const typed = $("#profile")?.elements.linkedin.value ?? data.linkedin;
+  // LinkedIn sends "me" to the profile of whoever is signed in.
+  const url = linkedinUrl(typed) || "https://www.linkedin.com/in/me/";
+  if (
+    (await api.open(url, "chrome")) !== true &&
+    (await api.open(url, "default")) !== true
+  )
+    problem("Couldn’t open your browser. Go to " + url);
 }
 const gaps = /\[[^\]]*\]/;
 const suggestion = (key) => suggestions(session).find((x) => x.key === key);
@@ -1917,7 +2116,7 @@ async function generate(s, quiet) {
     main.scrollTop = main.scrollHeight;
   } else refreshActivity();
   const answer = await api
-    .model(s.config, s.id, s.messages)
+    .model(s.config, s.id, s.messages, webTools.includes(s.index))
     .catch((e) => ({ error: e.message }));
   running.delete(s.id);
   s.error = answer.error || "";
@@ -2177,9 +2376,36 @@ const applying = createApply({
   getConfig: () => state.config,
   update,
 });
+const hub = createHub({
+  esc,
+  icon,
+  btn,
+  action,
+  ago,
+  heading,
+  blank,
+  modal,
+  toast,
+  notify,
+  problem,
+  save,
+  render,
+  commit,
+  undoable,
+  applying,
+  demo,
+  prefs,
+  close: () => dialog.close(),
+  dismiss: (x) => dismissRole(x),
+  link: (v) => link("jobs", v),
+  page: () => page,
+  data: () => data,
+  config: () => state.config,
+});
 let importRevision = 0;
 document.addEventListener("change", async (e) => {
   const el = e.target;
+  if (el.dataset.job) hub.pick(el.dataset.job, el.checked);
   if (el.dataset.status) {
     const [k, id] = el.dataset.status.split(":");
     setStatus([data[k].find((x) => x.id === id)], el.value);
@@ -2212,8 +2438,13 @@ document.addEventListener("change", async (e) => {
       );
     land();
   }
-  if (el.name === "role" && el.form.id === "run")
+  if (el.name === "role" && el.form.id === "run") {
+    if (agent === 7) {
+      delete drafts()["tool:7"];
+      el.form.elements.input.value = toolText(el.value);
+    }
     $(".sent").outerHTML = sent(el.value);
+  }
   if (el.id === "reminders") {
     state.prefs.reminders = el.checked;
     save();
@@ -2224,10 +2455,10 @@ document.addEventListener("change", async (e) => {
     save();
     render();
   }
-  if (el.id === "file") {
+  if (el.dataset.into) {
     const revision = ++importRevision;
     if (!el.files.length) return;
-    const target = el.form.querySelector("textarea"),
+    const target = el.form.elements[el.dataset.into],
       name = draftName(target);
     const current = () => revision === importRevision && target.isConnected;
     const drop = el.closest("label");
@@ -2235,25 +2466,47 @@ document.addEventListener("change", async (e) => {
     try {
       if (!/\.(pdf|docx|txt|md)$/i.test(el.files[0].name))
         return problem("Choose a PDF, DOCX, TXT or MD file.");
-      const text = await readFile(el.files[0]);
+      const { text, linkedin } = await readFile(el.files[0]);
       if (!current()) return;
       if (text.length > 500000)
         return problem("Choose a document with at most 500,000 characters.");
       if (!text.trim()) throw Error();
-      const before = target.value;
-      const fill = (value) => {
+      const before = target.value,
+        earlier = newFile;
+      const pdf = /\.pdf$/i.test(el.files[0].name);
+      const original = el.dataset.into !== "profile" && agentPage() !== 1;
+      const chosen = original &&
+        !demo() && {
+          id: uuid(),
+          name: el.files[0].name,
+          bytes: pdf && new Uint8Array(await el.files[0].arrayBuffer()),
+        };
+      if (!current()) return;
+      const fill = (value, file) => {
+        if (chosen) newFile = file;
         keepDraft(name, value);
         // Undo can come after leaving the page and returning.
         const field = [...main.querySelectorAll("textarea")].find(
           (el) => draftName(el) === name,
         );
-        if (field) field.value = value;
-        profileState();
+        if (field) {
+          field.value = value;
+          editing.delete(field.name);
+          render();
+        }
       };
-      fill(text);
+      const own = !linkedin || (drafts()["profile:linkedin"] ?? data.linkedin);
+      if (!own && page === "Profile") keepDraft("profile:linkedin", linkedin);
+      else if (!own) data.linkedin = linkedin;
+      // A new document without a PDF must not keep showing the old one.
+      fill(text, pdf ? chosen : chosen && { ...chosen, bytes: null });
       toast(
-        "Imported " + words(text) + " words. Check the layout.",
-        before.trim() ? [["Undo", () => fill(before)]] : [],
+        "Imported " +
+          words(text) +
+          " words" +
+          (own ? "" : " and your LinkedIn link") +
+          ". Check that nothing is missing.",
+        before.trim() ? [["Undo", () => fill(before, earlier)]] : [],
       );
     } catch (err) {
       if (!current()) return;
@@ -2289,14 +2542,17 @@ document.addEventListener("dragover", (e) => {
 document.addEventListener("drop", (e) => {
   if (!hasFile(e)) return;
   e.preventDefault();
-  const input = $("#file");
+  const input =
+    e.target.closest?.(".source")?.querySelector("[data-into]") ??
+    $("[data-into]");
   if (!input || dialog.open || !e.dataTransfer.files.length) return;
   input.files = e.dataTransfer.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches('textarea[name="resume"], #run textarea'))
-    importRevision++;
+  if (e.target.matches("#profile textarea, #run textarea")) importRevision++;
+  // Keep the editor open while someone is typing in it.
+  if (e.target.matches(".doc textarea")) editing.add(e.target.name);
   if (e.target.id === "find") results(e.target.value);
   if (e.target.form?.id === "log") typed.set(shown, e.target.value);
   if (e.target.dataset.message) {
@@ -2383,6 +2639,8 @@ document.addEventListener("keydown", (e) => {
     }
     if (x?.status === "Saved" && e.key === "x") dismissRole(x);
   }
+  if (e.key === "Enter" && e.target.matches("span[role=button]"))
+    e.target.click();
   if (/^[jk]$/.test(e.key) && keys && [main, document.body].includes(e.target))
     return $("#rows")?.querySelector(".record, .remind, .item")?.focus();
   // Most keys would otherwise pick and save a value without opening the menu.
@@ -2446,16 +2704,25 @@ document.addEventListener("submit", (e) => {
     // The checkers start from the profile, so drop a draft the new text replaces.
     if (v.resume !== data.resume) delete drafts()["tool:0"];
     if (v.profile !== data.profile) delete drafts()["tool:1"];
+    v.linkedin =
+      linkedinUrl(v.linkedin) ||
+      v.linkedin.trim() ||
+      linkedinUrl(v.resume) ||
+      linkedinUrl(v.profile);
     Object.assign(data, v);
+    keepFile();
     dropDrafts("profile:");
-    profileState();
+    editing.clear();
+    render();
     save().then((ok) => {
-      if (ok) toast("Profile saved");
+      if (!ok) return;
+      toast("Profile saved");
+      nextStep();
     });
   }
   if (e.target.id === "run") {
     if (!state.config.provider) return configure();
-    if (!v.input.trim() && ![2, 4, 6].includes(agent))
+    if (!v.input.trim() && ![2, 4, 6, 7, 8].includes(agent))
       return problem("Add text before starting.");
     const job = data.jobs.find((j) => j.id === v.role);
     if (agent === 6 && !(job?.notes.trim() && data.resume.trim()))
@@ -2466,6 +2733,12 @@ document.addEventListener("submit", (e) => {
             ? "Add the job description to this role first."
             : "Save your resume in Profile first.",
       );
+    if (agent === 7 && !job)
+      return problem("Choose the role whose company you want to research.");
+    if (v.target?.trim()) {
+      data.target = v.target.trim();
+      delete drafts()["profile:target"];
+    }
     // Messages started from a contact begin with "Name at Company".
     const person =
       agent === 3 &&
@@ -2475,6 +2748,7 @@ document.addEventListener("submit", (e) => {
     if (v.keep) {
       const name = profileFields[agent + 1];
       data[name] = v.input;
+      if (name === "resume") keepFile();
       delete drafts()["profile:" + name];
     }
     session = {
@@ -2489,6 +2763,7 @@ document.addEventListener("submit", (e) => {
     };
     data.history.unshift(session);
     page = "History";
+    reviewing = "open";
     delete drafts()["tool:" + agent];
     delete drafts()["role:" + agent];
     generate(session);
@@ -2498,6 +2773,13 @@ document.addEventListener("submit", (e) => {
   }
 });
 document.addEventListener("click", async (e) => {
+  const source = e.target.closest("article a[href]");
+  if (source) {
+    e.preventDefault();
+    if ((await api.open(source.href, "default")) !== true)
+      problem("Couldn’t open your browser. Copy the link into your browser.");
+    return;
+  }
   if (e.target.dataset.pick) return pick(e.target.dataset.pick, e.shiftKey);
   const button = e.target.closest("[data-do]");
   if (!button) return;
@@ -2505,6 +2787,7 @@ document.addEventListener("click", async (e) => {
   if (e.detail > 1 && button.closest(".task")) return;
   const [op, k, id] = button.dataset.do.split(":");
   if (button.role === "option") dialog.close();
+  if (op.startsWith("hub-")) return hub.act(op, k);
   switch (op) {
     case "nav":
       agent = null;
@@ -2569,6 +2852,43 @@ document.addEventListener("click", async (e) => {
       else accept(x, x.after);
       break;
     }
+    case "acceptAll":
+      acceptAll();
+      break;
+    case "copySuggested": {
+      const all = suggestions(session),
+        i = Math.max(...all.map((x) => x.message));
+      const open = all.filter((x) => x.message === i && x.state === "open");
+      await navigator.clipboard.writeText(
+        suggested(product.baseText(session, all), open).text,
+      );
+      toast(
+        open.some((x) => gaps.test(x.after))
+          ? "Resume copied. Fill in the [brackets] before you use it."
+          : "Resume copied",
+      );
+      break;
+    }
+    case "save-role":
+      saveRoles(Number(k), Number(id));
+      break;
+    case "save-roles":
+      saveRoles(Number(k));
+      break;
+    case "role-link":
+      if (
+        (await api.open(openings(session, k)[id].channel, "default")) !== true
+      )
+        problem("Couldn’t open your browser.");
+      break;
+    case "linkedin":
+      openLinkedin();
+      break;
+    case "editText":
+      editing[editing.has(k) ? "delete" : "add"](k);
+      render();
+      if (editing.has(k)) $("#text-" + k).focus();
+      break;
     case "adjust":
       adjust(suggestion(k));
       break;
@@ -2670,9 +2990,7 @@ document.addEventListener("click", async (e) => {
       );
       break;
     case "prepare":
-      agent = 4;
-      keepDraft("role:4", id);
-      go("AI tools");
+      start(7, id);
       break;
     case "hide":
       hide();
@@ -2727,6 +3045,17 @@ document.addEventListener("click", async (e) => {
       break;
     case "applyDone":
       applying.done();
+      break;
+    case "applySkip":
+      applying.skip();
+      break;
+    case "mark":
+      showMark(k);
+      break;
+    case "markup":
+      changed = k === "changes";
+      render();
+      $(`[data-do="markup:${k}"]`).focus();
       break;
     case "answers":
       applying.manage();
@@ -2802,7 +3131,7 @@ document.addEventListener("click", async (e) => {
       if (!form.reportValidity()) return;
       const x = keep(k, id);
       commit();
-      if (k === "jobs") start(4, id);
+      if (k === "jobs") start(7, id);
       else write(x);
       break;
     }

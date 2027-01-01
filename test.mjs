@@ -88,7 +88,12 @@ const click = (s) =>
     .locator('[data-do="' + s + '"]')
     .first()
     .click();
-const fill = (name, val) => p.locator('[name="' + name + '"]').fill(val);
+const fill = async (name, val) => {
+  // Saved text opens as a preview.
+  const field = p.locator('[name="' + name + '"]');
+  if (await field.isHidden()) await click("editText:" + name);
+  await field.fill(val);
+};
 const submit = () => p.locator("dialog button.primary").click();
 const editRow = async () => {
   await p.locator("button.record b").first().click();
@@ -181,8 +186,200 @@ try {
   await click("nav:Overview");
   await click("nav:Profile");
   assert.match(await p.locator("[name=resume]").inputValue(), /Engineer/);
+  // A file with real layout: bullets wrap, columns line up, links are hidden.
+  const sheet = await app.evaluate(async ({ BrowserWindow }) => {
+    const win = new BrowserWindow({ show: false });
+    await win.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          '<body style="font:14px Arial;width:600px"><h1>Jane Doe</h1><p><a href="https://www.linkedin.com/in/jane-doe-42?trk=x">LinkedIn</a></p><h2>EXPERIENCE</h2><div style="display:flex;justify-content:space-between"><span>Engineer, Acme</span><span>2021 to 2024</span></div><div style="display:flex;gap:12px"><span>•</span><span>Led the migration of fourteen services to Kubernetes and cut the deploy time of every team from forty minutes to six</span></div><div style="display:flex;gap:12px"><span>•</span><span>Wrote runbooks</span></div></body>',
+        ),
+    );
+    const bytes = Array.from(await win.webContents.printToPDF({}));
+    win.destroy();
+    return bytes;
+  });
+  await p.locator("#file").setInputFiles({
+    name: "layout.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(sheet),
+  });
+  await p.getByText("and your LinkedIn link").waitFor();
+  const imported = await p.locator("[name=resume]").inputValue();
+  assert.match(imported, /^Jane Doe\n/);
+  assert.match(imported, /\nEngineer, Acme\t2021 to 2024\n/);
+  assert.match(
+    imported,
+    /^- Led the migration of fourteen services to Kubernetes and cut the deploy time of every team from forty minutes to six$/m,
+  );
+  assert.match(imported, /^- Wrote runbooks$/m);
+  assert.equal(
+    await p.locator("[name=linkedin]").inputValue(),
+    "https://www.linkedin.com/in/jane-doe-42/",
+  );
+  assert.equal(await p.locator(".paper li").count(), 2);
+  assert.equal(await p.locator(".paper h3").innerText(), "EXPERIENCE");
+  await p.screenshot({ path: path.join(tmp, "profile.png") });
+  // Word keeps bullets as settings and links in a separate file.
+  await p.locator("#file").setInputFiles({
+    name: "list.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from(
+      zipSync({
+        "word/document.xml": strToU8(
+          '<w:document xmlns:w="urn:w"><w:p><w:t>Engineer</w:t></w:p><w:p><w:pPr><w:numPr/></w:pPr><w:t>Built billing</w:t></w:p></w:document>',
+        ),
+        "word/_rels/document.xml.rels": strToU8(
+          '<Relationships><Relationship Target="https://linkedin.com/in/other"/></Relationships>',
+        ),
+      }),
+    ),
+  });
+  await p.waitForFunction(
+    () =>
+      document.querySelector("[name=resume]").value ===
+      "Engineer\n- Built billing",
+  );
+  // A link that is already there is kept.
+  assert.match(await p.locator("[name=linkedin]").inputValue(), /jane-doe-42/);
+  // Saving the resume moves on to the agent, then to finding roles.
   await p.locator("#profile .primary").click();
-  await click("nav:Overview");
+  await p.locator("dialog [name=provider]").first().waitFor();
+  assert.equal(await p.locator("[name=model]").inputValue(), "sonnet");
+  assert.doesNotMatch(await p.locator("[name=model]").innerText(), /Default/);
+  await submit();
+  await p.getByRole("heading", { name: "Find roles", level: 1 }).waitFor();
+  assert.match(
+    await p.locator("aside .model").innerText(),
+    /Claude Code · Sonnet/,
+  );
+  await fill("target", "Platform Engineer");
+  await fill("input", "Remote in the US");
+  await p.screenshot({ path: path.join(tmp, "find.png") });
+  fs.writeFileSync(
+    answer,
+    "I searched for remote platform roles.\n\n| Role | Company | Location | Pay | Posted | Link | Why it fits |\n|---|---|---|---|---|---|---|\n| Platform Engineer | Globex | Remote | Unknown | Dec 20 | [Posting](https://jobs.example.com/globex/7) | Same stack |\n| SRE | Initech | Austin | $150k | Unknown | https://jobs.example.com/initech/9 | On-call work |\n| Ghost | Nowhere | Unknown | Unknown | Unknown | [x](javascript:alert(1)) | None |",
+  );
+  await p.locator("#run .primary").click();
+  await p.getByText("3 roles found").waitFor();
+  await p.screenshot({ path: path.join(tmp, "roles.png") });
+  const search = requests().at(-1);
+  assert.match(
+    search.args.join(" "),
+    /--tools WebSearch --allowedTools WebSearch --safe-mode/,
+  );
+  assert.match(search.input, /Platform Engineer/);
+  // Nothing personal goes along with a web search.
+  assert.doesNotMatch(search.input, /Built billing|jane-doe/);
+  assert.equal(await p.locator('[data-do^="role-link:"]').count(), 2);
+  await click("save-role:2:0");
+  await p.getByText("Platform Engineer at Globex saved").waitFor();
+  assert.equal(await p.locator('[data-do^="save-role:"]').count(), 2);
+  const [saved1] = (await stored()).real.jobs;
+  assert.equal(saved1.status, "Saved");
+  assert.equal(saved1.channel, "https://jobs.example.com/globex/7");
+  assert.equal(saved1.pay, "");
+  assert.equal(saved1.notes, "");
+  await click("save-roles:2");
+  assert.equal((await stored()).real.jobs.length, 3);
+  await click("undo:1");
+  assert.equal((await stored()).real.jobs.length, 1);
+  // Research sends the company and only the text on the form.
+  await p.locator('[data-do^="show:jobs:"]').click();
+  await p.locator('#pane [data-do^="apply:"]').waitFor();
+  await p.locator('#pane [data-do^="prepare:"]').click();
+  await fill("input", "Public posting text");
+  fs.writeFileSync(
+    answer,
+    "Globex builds rockets. It raised money in May.\n\n## Cheat sheet\n\n- Sells rockets ([Globex blog](https://globex.example.com/blog), May 2026)\n- Bad [link](javascript:alert(1))",
+  );
+  await p.locator("#run .primary").click();
+  await p.locator("article a[href]").waitFor();
+  await p.screenshot({ path: path.join(tmp, "research.png") });
+  const research = requests().at(-1);
+  assert.match(research.args.join(" "), /--tools WebSearch/);
+  assert.match(research.input, /Globex[^]*Public posting text/);
+  assert.doesNotMatch(research.input, /Built billing|jane-doe/);
+  assert.equal(await p.locator("article a[href]").count(), 1);
+  await app.evaluate(({ shell }) => {
+    globalThis.opened = [];
+    shell.openExternal = async (url) => opened.push(url);
+  });
+  await p.locator("article a[href]").click();
+  assert.deepEqual(await app.evaluate(() => opened), [
+    "https://globex.example.com/blog",
+  ]);
+  await click("nav:Applications");
+  await p.locator("button.record b").first().click();
+  await p
+    .locator("#pane")
+    .getByText("Globex builds rockets.")
+    .first()
+    .waitFor();
+  await p.screenshot({ path: path.join(tmp, "pane.png") });
+  // A review builds the whole resume, with the reason for each change.
+  fs.writeFileSync(
+    answer,
+    "Good start.\n\n| Bullet | Score | What is missing | Rewrite | Reason |\n|---|---|---|---|---|\n| Built billing | 4 | Result | Built the billing service for the whole company | Shows ownership |",
+  );
+  await click("nav:AI tools");
+  await click("agent:0");
+  assert.equal(await p.locator("#run .paper li").innerText(), "Built billing");
+  await p.locator("#run .primary").click();
+  await p.getByText("Why this works better:").waitFor();
+  await click("markup:changes");
+  assert.match(
+    await p.locator(".desk .paper").innerText(),
+    /^Engineer\s+1\s*Built the billing service for the whole company$/,
+  );
+  await click("copySuggested");
+  await p.getByText("Resume copied").waitFor();
+  await click("acceptAll");
+  await p.getByText("1 change accepted").waitFor();
+  const kept = async () => (await stored()).real.resume;
+  assert.equal(
+    await kept(),
+    "Engineer\n- Built the billing service for the whole company",
+  );
+  await click("undo");
+  assert.equal(await kept(), "Engineer\n- Built billing");
+  // The interview tools are gone, company research took their place.
+  await click("nav:AI tools");
+  await p.screenshot({ path: path.join(tmp, "tools.png") });
+  for (const i of [2, 4, 5])
+    assert.equal(await p.locator(`main [data-do="agent:${i}"]`).count(), 0);
+  await p.keyboard.press("Control+k");
+  await p.locator("#find").fill("mock interview");
+  await p.getByText("No matches.").waitFor();
+  await p.keyboard.press("Escape");
+  // A backup with the new fields and sessions restores.
+  const exported = await stored();
+  assert.equal(
+    await p.evaluate(
+      async ({ config, real }) => {
+        const { validateBackup } = await import("./backup.js");
+        try {
+          validateBackup({ config, real });
+          return "ok";
+        } catch (e) {
+          return e.message;
+        }
+      },
+      { config: exported.config, real: exported.real },
+    ),
+    "ok",
+  );
+  // The rest of this test starts from an empty workspace.
+  fs.rmSync(answer);
+  await p.evaluate(async () => {
+    const { current } = await api.load();
+    Object.assign(current.real, { jobs: [], history: [], drafts: {} });
+    await api.save(current);
+  });
+  await app.close();
+  fs.rmSync(log);
+  await launch();
   await click("demo");
   await p.screenshot({ path: path.join(tmp, "sample.png") });
   assert.equal(await p.locator(".stat strong").first().innerText(), "24");
@@ -208,12 +405,12 @@ try {
   await click("config");
   await pick("Claude Code", "sonnet");
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   await fill("input", "Behavioral practice");
   await p.locator("#run select").selectOption({ index: 1 });
   await click("nav:Overview");
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   assert.equal(
     await p.locator("#run textarea").inputValue(),
     "Behavioral practice",
@@ -244,7 +441,7 @@ try {
   );
   await click("config");
   await p.locator('[name=provider][value="Codex"]').check();
-  assert.equal(await p.locator("[name=model] option").count(), 2);
+  assert.equal(await p.locator("[name=model] option").count(), 1);
   await pick("Codex", "gpt-test");
   await click("nav:Overview");
   await click("nav:AI tools");
@@ -492,6 +689,16 @@ try {
   await editRow();
   assert.ok(!(await p.locator("#edited").isVisible()));
   await click("close");
+  // The profile opens in Chrome, where LinkedIn is already signed in.
+  await click("nav:Profile");
+  await fill("linkedin", "linkedin.com/in/jane-doe?trk=mail");
+  await click("linkedin");
+  await p.waitForTimeout(200);
+  assert.equal(
+    await app.evaluate(() => globalThis.chromeLaunch.args.at(-1)),
+    "https://www.linkedin.com/in/jane-doe/",
+  );
+  await click("revert");
   // A session ID must never become a path outside its own folder.
   assert.deepEqual(
     await p.evaluate(() => api.model({ provider: "Codex" }, "../..", [])),
@@ -616,6 +823,12 @@ try {
     /High priority/,
   );
   assert.ok((await p.locator(".diff del").count()) > 0);
+  await click("markup:changes");
+  assert.equal(await p.locator(".paper .region").count(), 4);
+  assert.ok((await p.locator(".paper mark").count()) > 2);
+  assert.equal(await p.locator('[data-do="acceptAll"]').count(), 0);
+  await p.screenshot({ path: path.join(tmp, "suggested-sample.png") });
+  await click("review:open");
   await click("accept:2.0");
   await submit();
   assert.ok(await p.locator("dialog").isVisible());
@@ -982,7 +1195,7 @@ try {
   assert.equal((await find("people", 4)).job, uuid(1));
   // A session can be stopped from the activity list.
   await click("nav:AI tools");
-  await click("agent:2");
+  await click("agent:3");
   await fill("input", "SLOW_TEST");
   await p.locator("#run .primary").click();
   await click("nav:History");

@@ -35,6 +35,7 @@ const lines = (text) => text.split("\n").map(parse).filter(Boolean);
 const disarm = (text) => text.replaceAll("@", "\uff20");
 const rearm = (text) => text.replaceAll("\uff20", "@");
 // Coding tools stay off: a pasted job description must not be able to touch files.
+// Web search is only on for tools that send no resume, contacts or profile.
 const providers = {
   "Claude Code": {
     bin: "claude",
@@ -42,8 +43,10 @@ const providers = {
       ? "irm https://claude.ai/install.ps1 | iex"
       : "curl -fsSL https://claude.ai/install.sh | bash",
     login: "claude auth login",
-    args: (model) => [
-      ...["-p", "--output-format", "json", "--tools", "", "--safe-mode"],
+    args: (model, web) => [
+      ...["-p", "--output-format", "json", "--tools", web ? "WebSearch" : ""],
+      ...(web ? ["--allowedTools", "WebSearch"] : []),
+      "--safe-mode",
       ...["--strict-mcp-config", "--no-session-persistence"],
       ...["--system-prompt-file", "system.md"],
       ...(model ? ["--model", model] : []),
@@ -54,16 +57,22 @@ const providers = {
     },
     signedIn: async (file) =>
       !!parse((await run(file, ["auth", "status"])).out)?.loggedIn,
-    models: async () => ["opus", "sonnet", "haiku", "fable"],
+    // The first model is the suggested one. Every plan includes Sonnet.
+    models: async () =>
+      ["Sonnet", "Opus", "Haiku", "Fable"].map((name) => ({
+        id: name.toLowerCase(),
+        name: name + " (latest)",
+      })),
   },
   Codex: {
     bin: "codex",
     install: "npm install -g @openai/codex",
     login: "codex login",
-    args: (model) => [
+    args: (model, web) => [
       ...["exec", "--json", "--ephemeral", "--skip-git-repo-check"],
       ...["--ignore-user-config", "--ignore-rules", "--sandbox", "read-only"],
-      ...["-c", "web_search=disabled", "-c", "agents.enabled=false"],
+      ...["-c", "web_search=" + (web ? "live" : "disabled")],
+      ...["-c", "agents.enabled=false"],
       ...[
         "shell_tool",
         "unified_exec",
@@ -90,7 +99,8 @@ const providers = {
     models: async (file) =>
       parse((await run(file, ["debug", "models"])).out)
         ?.models.filter((m) => m.visibility === "list")
-        .map((m) => m.slug),
+        .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+        .map((m) => ({ id: m.slug, name: m.display_name || m.slug })),
   },
   Gemini: {
     bin: "gemini",
@@ -119,7 +129,7 @@ const providers = {
     },
     models: async (file) =>
       parse((await run(file, ["models", "list", "-o", "json"])).out)?.map(
-        (m) => m.id,
+        (m) => ({ id: m.id, name: m.id }),
       ),
   },
 };
@@ -311,7 +321,7 @@ function transcript(messages) {
     "\n\nWrite only the coach's next reply."
   );
 }
-async function ask(config, messages, cwd, signal) {
+async function ask(config, messages, cwd, signal, web = false) {
   const p =
     Object.hasOwn(providers, config.provider) && providers[config.provider];
   if (!p) throw Error("Choose Claude Code, Codex or Gemini, then retry.");
@@ -335,16 +345,21 @@ async function ask(config, messages, cwd, signal) {
   fs.mkdirSync(cwd, { recursive: true });
   const system = disarm(
     messages[0].content +
-      " Answer directly in chat. Do not use tools or read files.",
+      (web
+        ? " Answer directly in chat. Use only web search. Do not read files or run commands."
+        : " Answer directly in chat. Do not use tools or read files."),
   );
   fs.writeFileSync(path.join(cwd, "system.md"), system);
   fs.writeFileSync(
     path.join(cwd, "no-tools.toml"),
-    '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n',
+    (web
+      ? '[[rule]]\ntoolName = "google_web_search"\ndecision = "allow"\npriority = 999\n\n'
+      : "") +
+      `[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = ${web ? 998 : 999}\n`,
   );
   const text = disarm(transcript(messages));
   const cleanup = config.provider === "Gemini" ? geminiCleanup(cwd) : null;
-  const result = await run(file, p.args(config.model), {
+  const result = await run(file, p.args(config.model, web), {
     input: config.provider === "Claude Code" ? text : system + "\n\n" + text,
     cwd,
     signal,
@@ -381,4 +396,4 @@ function geminiCleanup(cwd) {
     }
   };
 }
-module.exports = { status, ask };
+module.exports = { status, ask, find, run, lines };

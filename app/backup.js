@@ -36,7 +36,11 @@ export function validateBackup(v) {
     "drafts",
     "answers",
     "autoSubmit",
+    "linkedin",
+    "file",
   ]);
+  if (d.linkedin !== undefined) check(text(d.linkedin));
+  if (d.file) check(uuid.test(d.file));
   if (d.autoSubmit !== undefined) check(typeof d.autoSubmit === "boolean");
   if (d.answers !== undefined) {
     check(Array.isArray(d.answers) && d.answers.length <= 5000);
@@ -73,7 +77,7 @@ export function validateBackup(v) {
           "reached",
           "log",
           ...(key === "jobs"
-            ? ["location", "pay", "opened"]
+            ? ["location", "pay", "opened", "simplify", "run", "runUrl"]
             : ["job", "draft"]),
         ]);
         const { log = [], ...rest } = x;
@@ -121,8 +125,10 @@ export function validateBackup(v) {
         );
       } else
         check(
-          /^(profile:(target|resume|profile)|tool:[0-6])$/.test(name) ||
-            (/^role:[0-6]$/.test(name) && (value === "" || uuid.test(value))) ||
+          /^(profile:(target|resume|profile|linkedin)|tool:[0-8])$/.test(
+            name,
+          ) ||
+            (/^role:[0-8]$/.test(name) && (value === "" || uuid.test(value))) ||
             (parts.length === 2 && parts[0] === "reply" && uuid.test(parts[1])),
         );
     }
