@@ -114,12 +114,14 @@ async function stayAwake(work) {
     if (!--working) powerSaveBlocker.stop(blocker);
   }
 }
-const { workspace, restore } = require("./storage.cjs");
+const { keySaved, workspace, restore } = require("./storage.cjs");
 app.setName("RayJobPrep");
 // Data stays in the folder the app used before it was renamed.
 if (!mac && !app.commandLine.hasSwitch("user-data-dir"))
   app.setPath("userData", path.join(app.getPath("appData"), "Ray Prep"));
-if (!app.requestSingleInstanceLock()) app.quit();
+// "exit" and not "quit", which would save this copy's own key over the one that
+// the open app uses.
+if (!app.requestSingleInstanceLock()) app.exit();
 else
   app.whenReady().then(() => {
     const dir = app.getPath("userData");
@@ -133,6 +135,20 @@ else
       );
       app.quit();
       return;
+    }
+    // Closing saves a new key at once, so start again before anything is stored.
+    // Tests start with an empty folder each time and would all do this.
+    const tries = Number(app.commandLine.getSwitchValue("key-try"));
+    if (
+      !mac &&
+      (!app.commandLine.hasSwitch("use-mock-keychain") ||
+        process.env.RAY_TEST_FIRST_START) &&
+      tries < 3 &&
+      !keySaved(dir)
+    ) {
+      const args = process.argv.slice(1).filter((x) => !/^--key-try/.test(x));
+      app.relaunch({ args: [...args, "--key-try=" + (tries + 1)] });
+      return app.quit();
     }
     nativeTheme.themeSource = "dark";
     // Clear folders left behind if the app closed during a session.

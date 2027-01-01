@@ -20,6 +20,23 @@ function replace(file, bytes) {
   fs.writeFileSync(file + ".tmp", bytes);
   fs.renameSync(file + ".tmp", file);
 }
+// Windows gets its key from Chromium, which writes a new one to disk only some
+// ten seconds later. A crash before that would leave files nobody can open. So
+// whether something from an earlier start can be read shows the key is safe.
+function keySaved(dir) {
+  const check = path.join(dir, "key-check.rjp");
+  for (const file of [check, path.join(dir, "workspace.json")])
+    try {
+      const bytes = fs.readFileSync(file);
+      if (!protectedFile(bytes)) continue;
+      safeStorage.decryptString(bytes.subarray(prefix.length));
+      return true;
+    } catch {
+      // Missing, or written with a key that was lost.
+    }
+  replace(check, protect("saved"));
+  return false;
+}
 function workspace(dir) {
   if (!safeStorage.isEncryptionAvailable())
     throw Error("Encryption unavailable");
@@ -158,4 +175,11 @@ function restore(bytes) {
     throw Error("Invalid backup size.");
   return decode(Buffer.from(bytes));
 }
-module.exports = { workspace, restore, protect, decode, replace };
+module.exports = {
+  workspace,
+  restore,
+  protect,
+  decode,
+  replace,
+  keySaved,
+};
