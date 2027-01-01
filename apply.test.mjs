@@ -132,6 +132,11 @@ try {
   await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => errors.push(e.message));
   await p.waitForSelector("nav .active");
+  // Without Claude Code, forms open in the app's own Chrome window.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("assistReady");
+    ipcMain.handle("assistReady", () => ({ claude: false }));
+  });
   const click = (s) => p.locator(`[data-do="${s}"]`).first().click();
   const fill = (name, v) => p.locator(`dialog [name=${name}]`).fill(v);
   const answer = (label) =>
@@ -272,11 +277,6 @@ try {
     await fill("channel", url(company));
     await p.locator("dialog .primary").click();
   }
-  // Without Claude Code, they open in the app's own Chrome window.
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.removeHandler("simplifyStatus");
-    ipcMain.handle("simplifyStatus", () => "no-agent");
-  });
   await click("nav:Apply");
   await p.locator('[data-job="all"]').check();
   await p.getByText("2 of 2 selected").waitFor();

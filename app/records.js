@@ -313,6 +313,12 @@ export function suggested(text, list, mark = (x) => x.after) {
   }
   return { text: out + text.slice(end), used };
 }
+// "3 days ago" says more about a job posting than its date.
+export function posted(date) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date ?? "")) return date ?? "";
+  const n = Math.max(0, daysSince(date));
+  return n < 1 ? "today" : n < 2 ? "yesterday" : n + " days ago";
+}
 // Openings listed in a Find roles answer.
 export function openings(s, i) {
   if (s.index !== 8) return [];

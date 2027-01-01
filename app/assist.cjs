@@ -43,7 +43,7 @@ Agreements:
 - Leave marketing messages off unless the standing answers say Yes.
 Never create an account, type a password or a code, or solve a CAPTCHA. If the page needs one, stop with that status.
 Never submit, and never press a button that could submit, until you are told that the person approved it.
-Reply with {"status":"ready, signin, captcha, closed or failed","note":"one sentence, if something needs the person","fields":[{"question":"","value":"what the form shows","source":"Simplify, Standing, Saved, Resume, Story, Job or Draft"}],"missing":[{"question":"","options":["each choice, if it has them"],"required":true or false,"long":true or false}],"agreed":["what was accepted"]}. List every field you filled in or checked, in form order.`;
+Reply with {"status":"ready, signin, captcha, closed or failed","note":"one sentence, if something needs the person","fields":[{"question":"","value":"what the form shows","source":"Simplify, Standing, Saved, Resume, Story, Job or Draft"}],"missing":[{"question":"","options":["each choice, if it has them"],"required":true or false,"long":true or false,"about":"legalName, address, authorized, sponsor, noncompete, relocate, start, pay, privacy, interviewAi or marketing when the question is about exactly that, otherwise empty"}],"agreed":["what was accepted"]}. List every field you filled in or checked, in form order.`;
 
 const text = (v, max = 500) =>
   ["string", "number", "boolean"].includes(typeof v)
@@ -94,6 +94,7 @@ const form = (r) => ({
         .filter(Boolean),
       required: x?.required !== false,
       long: x?.long === true,
+      about: text(x?.about, 20),
     }))
     .filter((x) => x.question),
   agreed: list(r.agreed)

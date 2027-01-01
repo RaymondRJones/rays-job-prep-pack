@@ -66,6 +66,9 @@ export const link = (k, v) => {
 };
 export const blank = (i, title, text, action = "") =>
   `<div class="empty">${icon(i, 28)}<b>${title}</b><p>${text}</p>${action}</div>`;
+// Says that what is shown here is stored encrypted.
+export const lock = (text = "Encrypted on this computer") =>
+  `<span class="lock">${icon("lock", 13)}${esc(text)}</span>`;
 export const late = (d) =>
   Math.round((Date.parse(day()) - Date.parse(d)) / 86400000);
 export const dueLabel = (d) =>

@@ -4,10 +4,17 @@ import { onSimplify } from "./records.js";
 import { on } from "./actions.js";
 import { $, btn, dialog, esc, field, link } from "./dom.js";
 import { hide, modal, problem } from "./messages.js";
-import { render } from "./shell.js";
+import { go, render } from "./shell.js";
 import { data, save } from "./state.js";
 
-export function createSubmitted({ applying, change, edit, keep, rates }) {
+export function createSubmitted({
+  assist,
+  applying,
+  change,
+  edit,
+  keep,
+  rates,
+}) {
   // Only the person applying knows whether the form went through.
   function askSubmitted(x) {
     modal(
@@ -91,12 +98,10 @@ export function createSubmitted({ applying, change, edit, keep, rates }) {
         job = keep(k, form.dataset.draft.split(":")[2]);
         save();
         render();
-        // The record exists now, so a later save must not add it again.
-        edit("jobs", job.id);
       }
-      // Simplify's own pages are for the person, not for automation.
-      if (onSimplify(job.channel)) return openLink(k, job.id, true);
-      applying.begin({ ...job, url: link(k, job.channel) });
+      if (dialog.open) dialog.close();
+      go("Apply");
+      assist.begin([job.id]);
     },
     applySetup() {
       applying.setup();
