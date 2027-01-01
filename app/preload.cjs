@@ -4,6 +4,10 @@ contextBridge.exposeInMainWorld("api", {
   flush: (data) => ipcRenderer.sendSync("flush", data),
   onProgress: (show) =>
     ipcRenderer.on("progress", (_, id, progress) => show(id, progress)),
+  onPhone: (name, run) => {
+    if (!["phones", "phoneAsk", "phoneAdded"].includes(name)) return;
+    ipcRenderer.on(name, (_, value) => run(value));
+  },
   ...Object.fromEntries(
     [
       "load",
@@ -30,6 +34,11 @@ contextBridge.exposeInMainWorld("api", {
       "simplifyStatus",
       "simplifyConnect",
       "simplify",
+      "phones",
+      "phonePair",
+      "phoneUnpair",
+      "phoneRemove",
+      "phoneSend",
     ].map((key) => [key, (...args) => ipcRenderer.invoke(key, ...args)]),
   ),
 });

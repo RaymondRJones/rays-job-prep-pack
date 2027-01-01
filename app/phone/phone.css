@@ -1,0 +1,258 @@
+/* Colors match app/style.css. This page is served by the relay, on its own. */
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0a0b0d;
+  --surface: #101215;
+  --surface-2: #171a1e;
+  --line: #22262b;
+  --line-2: #363d45;
+  --field: #626b76;
+  --text: #edefec;
+  --muted: #a6adb5;
+  --green: #35c486;
+  --amber: #e6b450;
+  --danger: #f4728f;
+  --focus: #5eead4;
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+body {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 0 16px calc(96px + env(safe-area-inset-bottom));
+}
+[hidden] {
+  display: none !important;
+}
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 18px;
+}
+p,
+small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+small {
+  font-size: 13px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(14px + env(safe-area-inset-top)) 0 14px;
+}
+#status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+#status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+#status.on::before {
+  background: var(--green);
+}
+#message,
+.warn {
+  padding: 12px 14px;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  color: var(--text);
+}
+#message {
+  margin-bottom: 16px;
+}
+#intro,
+#app,
+#lists,
+section,
+form {
+  display: grid;
+  gap: 14px;
+}
+#app,
+#lists {
+  gap: 28px;
+}
+#intro {
+  padding-top: 32px;
+}
+label {
+  font-weight: 500;
+}
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  /* Anything smaller makes iPhones zoom in. */
+  font: inherit;
+}
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.primary {
+  border-color: var(--green);
+  background: var(--green);
+  color: #06130d;
+}
+.quiet {
+  justify-self: center;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.buttons > * {
+  flex: 1 1 auto;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#busy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#busy span {
+  flex: 1;
+}
+#busy::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #busy::before {
+    animation: none;
+  }
+}
+.job {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.job.pick {
+  grid-template-columns: 32px 1fr;
+  align-items: start;
+}
+.job label {
+  display: grid;
+  gap: 4px;
+  font-weight: 400;
+}
+.job b {
+  font-weight: 600;
+}
+.job a {
+  grid-column: 2;
+  justify-self: start;
+  padding: 8px 0;
+  color: var(--green);
+}
+.job .text {
+  display: grid;
+  gap: 4px;
+}
+input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--green);
+}
+footer {
+  position: fixed;
+  inset: auto 0 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line-2);
+  background: var(--surface);
+}
+footer button {
+  display: flex;
+  width: 100%;
+  max-width: 588px;
+  margin: 0 auto;
+}
+dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px);
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+dialog::backdrop {
+  background: #000b;
+}
+dialog ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+summary {
+  min-height: 32px;
+  color: var(--muted);
+}
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}

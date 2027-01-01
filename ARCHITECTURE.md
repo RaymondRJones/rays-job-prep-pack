@@ -12,6 +12,7 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 | `agents.cjs` | Runs Claude Code, Codex and Gemini, and reports their progress |
 | `simplify.cjs`, `apply.cjs` | The Simplify connector, and filling in forms in Chrome |
 | `updates.cjs` | Asks GitHub for newer releases |
+| `phone.cjs` | Paired phones and the encrypted connection to them |
 
 Everything else in `app` runs in the page.
 
@@ -26,11 +27,14 @@ Everything else in `app` runs in the page.
 | `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach |
 | `outreach.js`, `submitted.js` | Messages to contacts, and recording a submitted application |
 | `hub.js`, `apply.js`, `answers.js` | The Apply page, filling in a form, and saved answers |
+| `phone.js` | Adding phones, and answering them with what `hub.js` allows |
 | `tools.js`, `agent.js`, `runs.js`, `progress.js` | AI tools, choosing an agent, sending and queueing sessions, and live progress |
 | `conversation.js`, `history.js`, `suggestions.js`, `research.js` | One session, the list of them, review suggestions and the research sheet |
 | `profile.js`, `documents.js`, `resume.js`, `viewer.js` | Profile, and reading and showing resumes |
 | `settings.js`, `updates.js`, `report.js` | Local data, the new version notice and Report a problem |
 | `palette.js`, `keyboard.js`, `reminders.js` | Search, shortcuts and desktop notifications |
+
+`app/phone` is the page a phone opens. It runs on the phone, served by the relay in `relay`, and shares only `link.mjs` with the app. See [relay/README.md](relay/README.md).
 
 ## Adding things
 

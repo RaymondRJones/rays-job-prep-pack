@@ -7,6 +7,8 @@ const {
   dialog,
   nativeTheme,
   net,
+  powerMonitor,
+  powerSaveBlocker,
   shell,
 } = require("electron");
 const fs = require("node:fs"),
@@ -15,6 +17,8 @@ const { status, ask } = require("./agents.cjs");
 const { applier } = require("./apply.cjs");
 const simplify = require("./simplify.cjs");
 const { updater } = require("./updates.cjs");
+const { phones } = require("./phone.cjs");
+const { phoneRelay } = require("../package.json");
 const childProcess = require("node:child_process");
 
 const mac = process.platform === "darwin";
@@ -296,6 +300,33 @@ else
         simplify.ask(step, input ?? {}, config, cwd, signal),
       ),
     );
+    // The computer has to stay awake for a phone to reach it.
+    let blocker = null;
+    const phone = phones({
+      dir,
+      relay:
+        ((automated || !app.isPackaged) && process.env.RAY_PHONE_RELAY) ||
+        phoneRelay,
+      emit: (name, value) => {
+        if (!win.isDestroyed()) win.webContents.send(name, value);
+      },
+      awake(on) {
+        if (on) blocker ??= powerSaveBlocker.start("prevent-app-suspension");
+        else if (blocker !== null) {
+          powerSaveBlocker.stop(blocker);
+          blocker = null;
+        }
+      },
+    });
+    powerMonitor.on("resume", phone.wake);
+    app.on("before-quit", phone.close);
+    ipcMain.handle("phones", phone.state);
+    ipcMain.handle("phonePair", () =>
+      phone.pair().catch((e) => ({ error: e.message })),
+    );
+    ipcMain.handle("phoneUnpair", phone.unpair);
+    ipcMain.handle("phoneRemove", (_, id) => phone.remove(id));
+    ipcMain.handle("phoneSend", (_, to, message) => phone.send(to, message));
     win.loadFile(path.join(__dirname, "index.html"));
   });
 app.on("window-all-closed", () => {

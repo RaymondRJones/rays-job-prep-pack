@@ -68,6 +68,16 @@ Approved answers are saved for next time. Answers to open-ended or company-speci
 
 On Simplify's first data collection question, RayJobPrep chooses **Essentials only**. It works without Simplify too, using only saved and suggested answers. **Open in my everyday Chrome instead** just opens the link and saves the role. If the app cannot confirm a submission, **Overview** keeps asking **Did you submit?** until you answer.
 
+## Use it from your phone
+
+This appears only in builds that have a phone relay set up.
+
+Choose **Use from your phone** on the **Apply** page, then scan the code with your phone's camera. It opens a page in your browser, with no app or account to install. Type what you are looking for, tick jobs and choose **Review**. You see the jobs, resume and credits before anything is sent, and Simplify Autopilot submits only after you confirm. Jobs that Autopilot does not support still need you at the computer.
+
+Your computer does the work, so keep it on with RayJobPrep open. While a phone is added, RayJobPrep stops the computer from going to sleep by itself. Closing a laptop's lid still does. If the connection drops while sending, nothing is sent again. Check **In progress** first.
+
+Anyone holding an unlocked, paired phone can apply to jobs as you. If you lose it, choose **Remove** in **Phone access**. A phone never gets your resume file, notes, contacts or backups. Messages are encrypted between the phone and your computer, and the relay that passes them on cannot read them. iPhones may forget the connection after a week without use. Scan a new code then.
+
 ## Connect an AI agent
 
 Tracking works without an agent. AI tools run one of these command-line agents, installed on your computer and signed in with your own account:

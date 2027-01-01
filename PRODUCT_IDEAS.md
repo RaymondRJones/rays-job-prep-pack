@@ -85,6 +85,14 @@ Small next steps that also need no backend: run resume checks for several roles 
 | Resume versions per application   | File storage in the workspace and a new backup format                 |
 | Reusable application answers      | A new encrypted section. Most employer forms ask the same questions   |
 
+## Phone access, next steps
+
+| Idea                                       | What it needs                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Approve Chrome applications from the phone | Showing each form's questions there. Sign-ins and human checks still need the computer |
+| Keep running with the window closed        | A tray icon                                                                            |
+| Alerts on the phone                        | Web push, and a server that sends it                                                   |
+
 ## Company research, next steps
 
 | Idea                                                | Why it waits                                                        |

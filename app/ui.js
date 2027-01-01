@@ -34,6 +34,7 @@ import { modal, notify, output, problem, toast } from "./messages.js";
 import { createOutreach } from "./outreach.js";
 import { createOverview } from "./overview.js";
 import { createPalette } from "./palette.js";
+import { createPhone } from "./phone.js";
 import { createViews } from "./product.js";
 import { createProfile } from "./profile.js";
 import { createProgress } from "./progress.js";
@@ -158,6 +159,8 @@ const hub = createHub({
   commit,
   undoable,
   applying,
+  changed: () => phone.changed(),
+  phoneButton: () => phone.button(),
   demo,
   prefs,
   close: () => dialog.close(),
@@ -166,6 +169,18 @@ const hub = createHub({
   page: () => page,
   data: () => data,
   config: () => state.config,
+});
+const phone = createPhone({
+  esc,
+  btn,
+  ago,
+  modal,
+  dialog,
+  problem,
+  notify,
+  render,
+  hub: hub.phone,
+  page: () => page,
 });
 document.addEventListener("change", (e) => {
   const el = e.target;
@@ -249,10 +264,11 @@ const report = createReport({
   close: () => dialog.close(),
   config: () => state.config,
 });
-createSettings({ report, updates });
+createSettings({ phone, report, updates });
 const { palette, moveResult } = createPalette();
 createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
+on(phone.actions);
 on(rates.actions);
 on({
   update: (k) => updates.act(k),
@@ -273,3 +289,4 @@ drawn.push(profileState, enhance, tick);
 settled.push(drawSheets);
 render();
 updates.start();
+phone.start();
