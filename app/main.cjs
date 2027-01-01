@@ -261,7 +261,8 @@ else
     });
     win.loadFile(path.join(__dirname, "index.html"));
   });
-app.on("window-all-closed", () => {
+app.on("window-all-closed", () => app.quit());
+// Quitting from the menu skips window-all-closed, so stop running agents here.
+app.on("will-quit", () => {
   for (const controller of tasks.values()) controller.abort();
-  app.quit();
 });
