@@ -37,6 +37,7 @@ import {
   update,
 } from "./records.js";
 import { createViews } from "./product.js";
+import { createRates } from "./rates.js";
 import { createResearch, facts } from "./research.js";
 import { linkedinUrl, readable, readFile } from "./resume.js";
 const $ = (s) => document.querySelector(s);
@@ -345,6 +346,7 @@ function render() {
       "AI tools": tools,
       History: historyPage,
       Profile: profile,
+      "Response rates": () => rates.page(),
     }[page]();
   profileState();
   if (session) enhance();
@@ -484,6 +486,20 @@ const product = createViews({
   isAbout: (s, k, x) => isAbout(s, k, x),
   sessionRow: (s) => sessionRow(s),
   known: (x) => duplicateOf({ ...x, id: "" }, data.jobs),
+  how: (x) => rates.note(x),
+});
+const rates = createRates({
+  esc,
+  icon,
+  btn,
+  ago,
+  heading,
+  blank: (...text) => blank(...text),
+  modal,
+  change,
+  problem,
+  close: () => dialog.close(),
+  data: () => data,
 });
 const research = createResearch({
   esc,
@@ -528,6 +544,7 @@ function overview() {
  <section><div class="row"><h2>AI activity</h2>${data.history.length ? btn("nav:History", "View all", "", "link") : ""}</div>${view.ai}
  ${todo === "config" ? `<button type="button" class="link idle" data-do="config">${need}${icon("chevron-right")}</button>` : ""}</section></div></div>
  <div class="stats">${view.stats}</div>
+ ${rates.entry()}
  <section class="section"><div class="row"><h2>Activity</h2><select aria-label="Activity period" id="period">${options(["Last 7 days", "Last 14 days", "Last 30 days"], "Last " + range + " days")}</select></div>
  <div class="legend"><i></i>Applications<i></i>Outreach</div>${chart(jobs, sent)}</section>`
   );
@@ -1092,6 +1109,7 @@ function edit(k, id, fresh = {}) {
         "required",
       ) +
       "</div>" +
+      (jobs ? rates.field(x) : "") +
       '<div class="pair">' +
       field("Next step", "next", x.next) +
       field("Next step date", "due", x.due, "date") +
@@ -1146,6 +1164,7 @@ function edit(k, id, fresh = {}) {
   const apply = () => {
     if (jobs) $(".simplify").hidden = status.value !== "Saved";
     if (prepare) prepare.hidden = closed.includes(status.value);
+    rates.refresh(form);
   };
   const warn = () => {
     const value = (name) => form.elements[name].value;
@@ -1196,6 +1215,7 @@ function askSubmitted(x) {
     "Did you submit to " + x.company + "?",
     `<p>${esc(x.name)}. RayJobPrep cannot see what happens in Chrome. Answer once the employer confirms.</p>` +
       field("Submitted on", "date", day(), "date", `required max="${day()}"`) +
+      rates.field({ ...x, date: day() }) +
       (x.due > day()
         ? ""
         : '<label class="check"><input type="checkbox" name="follow" checked>Remind me to follow up in a week</label>'),
@@ -1206,6 +1226,7 @@ function askSubmitted(x) {
         () => ({
           status: "Applied",
           date: v.date,
+          via: v.via,
           ...(v.follow ? { due: day(7), next: "Follow up" } : {}),
         }),
         x.company + " moved to Applied",
@@ -1308,6 +1329,7 @@ const commands = () => [
   ["edit:jobs", "Add application", "plus"],
   ["edit:people", "Add contact", "plus"],
   ...nav.map(([name, i]) => ["nav:" + name, "Go to " + name, i]),
+  ["nav:Response rates", "Go to Response rates", "chart-no-axes-column"],
   ...agents
     .map(([name, i], j) => ["agent:" + j, name, i, "AI tool"])
     .filter((_, j) => !retired.includes(j)),
@@ -2820,6 +2842,7 @@ document.addEventListener("click", async (e) => {
   const [op, k, id] = button.dataset.do.split(":");
   if (button.role === "option") dialog.close();
   if (op.startsWith("hub-")) return hub.act(op, k);
+  if (op.startsWith("rates-")) return rates.act(op, k);
   switch (op) {
     case "nav":
       agent = null;
