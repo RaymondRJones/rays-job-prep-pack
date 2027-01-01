@@ -34,10 +34,14 @@ if(!process.stdin.isTTY){note({refused:args});process.exit(1)}
 note({login:args,browser:process.env.BROWSER});put({link:"connected"});setTimeout(()=>{},60000)}
 else if(a.includes("--chrome")){
 // Works in Chrome: one process per step, and more messages can follow.
-let rest="";process.stdin.setEncoding("utf8").on("data",(d)=>{const all=(rest+d).split("\\n");rest=all.pop();
+let rest="",n=0;process.stdin.setEncoding("utf8").on("data",(d)=>{const all=(rest+d).split("\\n");rest=all.pop();
 for(const line of all){const text=JSON.parse(line).message.content,w=JSON.parse(fs.readFileSync(file,"utf8"));
 note({chrome:args,input:text});
-const reply=(v)=>say({type:"result",is_error:false,result:JSON.stringify(v)});
+// Like the real one, totals grow over the whole process.
+const reply=(v)=>{n++;if(v==="limit"){say({type:"rate_limit_event",rate_limit_info:{status:"rejected",resetsAt:Math.floor(Date.now()/1000)+3600}});
+return say({type:"result",is_error:true,result:"You have hit your session limit"})}
+say({type:"result",is_error:false,result:JSON.stringify(v),modelUsage:{m:{inputTokens:900*n,cacheReadInputTokens:90*n,outputTokens:10*n,costUSD:n}}})};
+if(text.includes('"url"'))say({type:"assistant",message:{content:[{type:"tool_use",name:"mcp__claude-in-chrome__navigate",input:{url:"https://jobs.example.com/x"}}]}});
 say({type:"assistant",message:{content:[{type:"tool_use",name:"mcp__claude-in-chrome__form_input",input:{}}]}});
 if(/approved submitting/.test(text)){if(w.send==="crash")process.exit(1);reply(w.send)}
 else if(/finished that step/.test(text))reply(w.form);
@@ -69,7 +73,7 @@ const calls = () =>
     : [];
 
 const errors = [];
-let app, p;
+let app, p, ask;
 const launch = async () => {
   app = await _electron.launch({
     args: [".", "--user-data-dir=" + tmp, "--use-mock-keychain"],
@@ -81,6 +85,7 @@ const launch = async () => {
     },
   });
   p = await app.firstWindow();
+  ask = p.locator("dialog");
   p.setDefaultTimeout(15000);
   await p.setViewportSize({ width: 1340, height: 880 });
   p.on("pageerror", (e) => errors.push(e.message));
@@ -238,7 +243,6 @@ try {
   set({ form: ready, send: { submitted: true, confirmation: "Thank you" } });
   await p.locator('[data-job="all"]').check();
   await click("hub-apply");
-  const ask = p.locator("dialog");
   await ask.getByText("Apply to 5 jobs?").waitFor();
   assert.match(await ask.innerText(), /The other 2 stay in the list/);
   await shot("confirm");
@@ -286,6 +290,25 @@ try {
   assert.match(JSON.stringify(at("Globex").log), /Thank you.*Interview rules/);
   assert.match(at("Globex").notes, /Keep the platform up/);
   assert.match(at("Globex").channel, /jobs\.example\.com/);
+
+  // Everything that was sent is kept with the role, as it was finally written.
+  const { sent, due, next } = at("Globex");
+  assert.equal(sent.confirmed, true);
+  assert.deepEqual(
+    sent.answers.map((a) => [a.question, a.answer, a.source]),
+    [
+      ["First name", "Ray", "Simplify"],
+      ["Proudest project?", "I moved 14 services.", "Draft, edited by you"],
+      ["Clearance?", "No", "You"],
+      ["I accept the privacy policy", "I accept", "You"],
+    ],
+  );
+  assert.deepEqual(sent.agreed, ["Interview rules"]);
+  assert.ok(sent.steps.includes("Opened jobs.example.com"));
+  assert.ok(sent.steps.includes("Filling in the form"));
+  // The follow-up is the same as after confirming one by hand.
+  assert.equal(next, "Follow up");
+  assert.ok(due > at("Globex").date);
 
   const second = async () => {
     await ask.locator("[name=m0]").selectOption("No");
@@ -350,12 +373,6 @@ try {
   await row("Wonka").waitFor();
   await shot("progress");
 
-  // The automated window never opens Simplify's own pages.
-  assert.match(
-    (await p.evaluate((url) => api.applyStart(url), link(9))).error,
-    /everyday Chrome/,
-  );
-
   // Missing extensions are the only thing that can stop an application.
   await app.evaluate(() => (ready.helper = false));
   await row("Aperture").getByText("Apply", { exact: true }).click();
@@ -365,6 +382,56 @@ try {
   await shot("needs");
   await p.keyboard.press("Escape");
   await app.evaluate(() => (ready.helper = true));
+
+  // At the plan's limit nothing is lost, also not when the app closes.
+  const notSent = sends().length;
+  set({ form: "limit", send: { submitted: true } });
+  await p.locator('[data-job="all"]').check();
+  await click("hub-apply");
+  await ask.locator(".primary").click();
+  await p.getByText("2 applications are waiting").waitFor();
+  assert.match(
+    await p.locator(".assist").innerText(),
+    /session limit.*Try again after .*\d/,
+  );
+  await shot("limit");
+  await app.close();
+  await launch();
+  await p.getByText("2 applications are waiting to be filled in").waitFor();
+  await shot("limit-overview");
+  // Nothing starts by itself.
+  const quietly = chrome().length;
+  await click("nav:Apply");
+  await p.getByText("2 applications are waiting").waitFor();
+  assert.equal(chrome().length, quietly);
+  set({ form: { ...ready, missing: [] } });
+  await click("assist-continue");
+  await ask.getByText("Send this to Aperture?").waitFor();
+  // Closing during a review sends nothing, and both start over.
+  await app.close();
+  await launch();
+  await click("nav:Apply");
+  await p.getByText("2 applications are waiting").waitFor();
+  assert.equal(sends().length, notSent);
+  await click("assist-continue");
+  await ask.getByText("Send this to Aperture?").waitFor();
+  await ask.locator(".primary").click();
+  await ask.getByText("Send this to Wonka?").waitFor();
+  await ask.locator(".primary").click();
+  await p.getByText("Applied to Wonka").waitFor();
+  assert.equal(sends().length, notSent + 2);
+  // One that was sent is never offered again.
+  await app.close();
+  await launch();
+  await click("nav:Apply");
+  await p.getByRole("heading", { name: "Open jobs" }).waitFor();
+  assert.equal(await p.locator(".assist").count(), 0);
+
+  // The automated window never opens Simplify's own pages.
+  assert.match(
+    (await p.evaluate((url) => api.applyStart(url), link(9))).error,
+    /everyday Chrome/,
+  );
 
   // One button picks a job that fits and fills it in, without asking first.
   set({
@@ -554,6 +621,29 @@ try {
   await p.locator("#profile .primary").click();
   await p.getByText("Profile saved").waitFor();
   assert.ok(!fs.existsSync(path.join(tmp, "resume.rjp")));
+  // What was sent can be read from the role.
+  await click("nav:Applications");
+  await p
+    .locator("button.record", { hasText: "Globex" })
+    .locator("b")
+    .first()
+    .click();
+  await p.locator('#pane [data-do^="sent:"]').click();
+  await ask.getByText("Sent to Globex").waitFor();
+  assert.match(await ask.innerText(), /I moved 14 services/);
+  await shot("sent");
+  await p.keyboard.press("Escape");
+  // Each answer in one Chrome session counts once, not as a running total.
+  await click("nav:AI tools");
+  await click("usage");
+  const cells = ask
+    .locator("tr", { hasText: "Filling in applications" })
+    .locator("td");
+  const [, , requests, tokens, price] = await cells.allInnerTexts();
+  assert.equal(tokens, requests + "K");
+  assert.equal(price, `$${requests}.00`);
+  await shot("usage");
+  await p.keyboard.press("Escape");
   // Backups accept the new fields.
   await p.evaluate(async () => {
     const { validateBackup } = await import("./backup.js");

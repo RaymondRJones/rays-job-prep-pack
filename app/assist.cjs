@@ -3,7 +3,15 @@
 // One process stays open per application, so it can ask and then submit.
 const fs = require("node:fs"),
   path = require("node:path");
-const { claudeModel, find, launch } = require("./agents.cjs");
+const {
+  claudeModel,
+  claudeUsage,
+  eachLine,
+  find,
+  launch,
+  limitOf,
+  parse,
+} = require("./agents.cjs");
 
 const browser = [
   "list_connected_browsers",
@@ -135,6 +143,11 @@ const doing = (name, input = {}) => {
             ? "Running Simplify's autofill"
             : "Checking the form";
 };
+// The site a page was opened on, for the record of what Claude did.
+const site = (input) => {
+  const url = /"url":"([^"]+)"/.exec(JSON.stringify(input ?? {}))?.[1];
+  return url && web(url) ? new URL(web(url)).hostname : "";
+};
 
 function assistant(root, send) {
   let now = null;
@@ -167,8 +180,9 @@ function assistant(root, send) {
     );
     const session = { id, stop, closed: false };
     let waiting = null,
-      partial = "",
       err = "",
+      limits = [],
+      spent = { input: 0, output: 0, cost: 0 },
       timer;
     const settle = (how, value) => {
       clearTimeout(timer);
@@ -180,28 +194,36 @@ function assistant(root, send) {
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
       err = (err + chunk).slice(-2000);
     });
-    child.stdout.setEncoding("utf8").on("data", (chunk) => {
-      const whole = (partial + chunk).split("\n");
-      partial = whole.pop().slice(-8000000);
-      for (const line of whole) {
-        let e;
-        try {
-          e = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        const content = Array.isArray(e.message?.content)
-          ? e.message.content
-          : [];
-        for (const c of content)
-          if (e.type === "assistant" && c?.type === "tool_use")
-            send(id, { stage: "assist", text: doing(c.name ?? "", c.input) });
-        if (e.type !== "result") continue;
-        if (e.is_error)
-          settle("reject", Error(text(e.result) || "Claude stopped early."));
-        else settle("resolve", String(e.result ?? ""));
-      }
+    const heard = eachLine((line) => {
+      const e = parse(line);
+      if (!e) return;
+      const content = Array.isArray(e.message?.content)
+        ? e.message.content
+        : [];
+      for (const c of content)
+        if (e.type === "assistant" && c?.type === "tool_use")
+          send(id, {
+            ...{ stage: "assist", text: doing(c.name ?? "", c.input) },
+            site: site(c.input),
+          });
+      if (e.type === "rate_limit_event") limits = [e];
+      if (e.type !== "result") return;
+      // The totals keep growing, and each answer counts only its own part.
+      const now = claudeUsage(e),
+        was = spent;
+      if (now) spent = now;
+      const usage =
+        now &&
+        Object.fromEntries(
+          Object.keys(now).map((k) => [k, Math.max(0, now[k] - was[k])]),
+        );
+      if (!e.is_error)
+        return settle("resolve", { reply: String(e.result ?? ""), usage });
+      const message = text(e.result) || "Claude stopped early.",
+        limit = limitOf(message, limits);
+      settle("reject", Object.assign(Error(message), { usage, limit }));
     });
+    child.stdout.setEncoding("utf8").on("data", heard);
     const end = (message) => {
       if (session.closed) return;
       session.closed = true;
@@ -242,9 +264,11 @@ function assistant(root, send) {
       try {
         return await fn(...args);
       } catch (e) {
-        return { error: text(e.message) || "Something went wrong." };
+        const error = text(e.message) || "Something went wrong.";
+        return { error, usage: e.usage, limit: e.limit };
       }
     };
+  const read = (shape, { reply, usage }) => ({ ...shape(json(reply)), usage });
   const begin = (...args) => {
     now?.end();
     return (now = open(...args));
@@ -253,7 +277,7 @@ function assistant(root, send) {
     find: safe(async (id, job, config) => {
       const session = begin(id, finding, model(config), true);
       try {
-        return place(json(await session.ask(JSON.stringify(job))));
+        return read(place, await session.ask(JSON.stringify(job)));
       } finally {
         session.end();
       }
@@ -261,16 +285,15 @@ function assistant(root, send) {
     fill: safe(async (id, input, config) => {
       if (!web(input?.url)) throw Error("This job has no employer page.");
       const session = begin(id, filling, model(config), false);
-      return form(json(await session.ask(JSON.stringify(input))));
+      return read(form, await session.ask(JSON.stringify(input)));
     }),
     // The person finished a step such as signing in.
     resume: safe(async (id) => {
       if (now?.id !== id) throw Error("This application was closed.");
-      return form(
-        json(
-          await now.ask(
-            "The person finished that step in Chrome. Continue from the page as it is now, and reply in the same form. Do not submit.",
-          ),
+      return read(
+        form,
+        await now.ask(
+          "The person finished that step in Chrome. Continue from the page as it is now, and reply in the same form. Do not submit.",
         ),
       );
     }),
@@ -278,13 +301,12 @@ function assistant(root, send) {
     submit: safe(async (id, answers) => {
       if (now?.id !== id) throw Error("This application was closed.");
       const session = now;
-      const r = sent(
-        json(
-          await session.ask(
-            "The person checked every answer and approved submitting this one application, including any agreement or signature listed here. Set these answers exactly as written, then check that the form shows them and that nothing required is empty: " +
-              JSON.stringify(answers) +
-              ' Then press the form\'s own submit button once. Never press it again. If something required is empty or the page shows an error, stop and list it in "missing". Reply with {"submitted":true only if the page confirms it was received,"confirmation":"the words that confirm it","note":"","status":"ready, signin, captcha, closed or failed","fields":[],"missing":[],"agreed":[]}.',
-          ),
+      const r = read(
+        sent,
+        await session.ask(
+          "The person checked every answer and approved submitting this one application, including any agreement or signature listed here. Set these answers exactly as written, then check that the form shows them and that nothing required is empty: " +
+            JSON.stringify(answers) +
+            ' Then press the form\'s own submit button once. Never press it again. If something required is empty or the page shows an error, stop and list it in "missing". Reply with {"submitted":true only if the page confirms it was received,"confirmation":"the words that confirm it","note":"","status":"ready, signin, captcha, closed or failed","fields":[],"missing":[],"agreed":[]}.',
         ),
       );
       if (r.submitted) session.end();

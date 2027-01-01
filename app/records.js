@@ -65,6 +65,9 @@ export const lastContact = (x) =>
   ]
     .sort()
     .at(-1) ?? "";
+// What to do after applying, unless something is already planned.
+export const followUp = (x) =>
+  x.due > day() ? {} : { due: day(7), next: x.next || "Follow up" };
 export const unsent = (x) => !!x.draft?.trim() && !closed.includes(x.status);
 export const daysSince = (d) =>
   Math.round((Date.parse(day()) - Date.parse(d)) / 86400000);

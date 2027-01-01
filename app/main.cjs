@@ -336,7 +336,7 @@ else
           fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }),
         );
       } catch (e) {
-        return { error: e.message };
+        return { error: e.message, usage: e.usage, limit: e.limit };
       } finally {
         tasks.delete(id);
       }

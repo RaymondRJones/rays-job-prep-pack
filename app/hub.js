@@ -78,6 +78,7 @@ export function createHub(ui) {
       .simplify(step, input, ui.config(), id)
       .catch((e) => ({ error: e.message }));
     busy = null;
+    ui.count("Reading Simplify", "Claude Code", r);
     if (r.error && r.error !== "Stopped") {
       problemText = r.error;
       if (/sign in/i.test(r.error)) link = "signin";
@@ -132,7 +133,7 @@ export function createHub(ui) {
   }
   function connection() {
     if (link === "connected")
-      return `<h2>From Simplify</h2><div class="bar">${btn("hub-matches", kept().list.length ? "Get new matches" : "Get jobs from Simplify", "refresh-cw")}${btn("hub-tracker", "Import my Simplify applications", "download")}${btn("assist-setup", "My standard answers", "list-checks")}${btn("agent:8", "Search the web", "search", "link")}</div>`;
+      return `<h2>From Simplify</h2><div class="bar">${btn("hub-matches", kept().list.length ? "Get new matches" : "Get jobs from Simplify", "refresh-cw")}${btn("hub-tracker", "Import my Simplify applications", "download")}${btn("agent:8", "Search the web", "search", "link")}</div>`;
     return "";
   }
   // The next step until Simplify is connected, above the jobs.

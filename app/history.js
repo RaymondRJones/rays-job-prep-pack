@@ -17,6 +17,7 @@ import {
   agentName,
   data,
   filter,
+  paused,
   query,
   queue,
   running,
@@ -49,6 +50,7 @@ export function createHistory({ product, progress }) {
       return progress.line(s.id) || "Waiting for " + s.config.provider;
     // The one that is running comes before the whole queue.
     const ahead = queue.indexOf(s) + 1;
+    if (ahead && paused) return "Waits until you continue";
     if (ahead)
       return `Starts after ${ahead === 1 ? "1 session finishes" : ahead + " sessions finish"}`;
     if (s.error && s.error !== "Stopped") return s.error;
@@ -68,7 +70,7 @@ export function createHistory({ product, progress }) {
     const [name, tone] = running.has(s.id)
       ? ["In progress", "s-running"]
       : queue.includes(s)
-        ? ["Queued", ""]
+        ? [paused ? "Paused" : "Queued", ""]
         : s.error === "Stopped"
           ? ["Stopped", ""]
           : s.error

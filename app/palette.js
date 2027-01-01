@@ -24,6 +24,7 @@ export function createPalette() {
       .filter((_, j) => !retired.includes(j) && j !== 9),
     ["linkedin", "Open my LinkedIn", "external-link"],
     ["config", "Choose AI agent", "cpu"],
+    ["usage", "AI usage", "gauge"],
     ["backup", "Local data and backups", "database"],
     ["report", "Report a problem", "bug"],
     [
