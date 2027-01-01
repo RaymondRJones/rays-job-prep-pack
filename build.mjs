@@ -2,8 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { packager } from "@electron/packager";
-import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 const dir = "app/vendor/";
 fs.mkdirSync(dir, { recursive: true });
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -37,21 +35,31 @@ for (const [pkg, files] of Object.entries({
   }
 }
 // The packaged app leaves out node_modules, so ship the Chrome driver with it.
-fs.rmSync(dir + "playwright-core", { recursive: true, force: true });
-for (const name of [
-  "index.js",
-  "package.json",
-  "browsers.json",
-  "LICENSE",
-  "NOTICE",
-  "ThirdPartyNotices.txt",
-  "lib",
-])
-  fs.cpSync(
-    "node_modules/playwright-core/" + name,
-    dir + "playwright-core/" + name,
-    { recursive: true },
-  );
+const driver = "playwright-core/package.json";
+if (
+  process.argv.includes("--package") ||
+  !fs.existsSync(dir + driver) ||
+  !fs
+    .readFileSync(dir + driver)
+    .equals(fs.readFileSync("node_modules/" + driver))
+) {
+  fs.rmSync(dir + "playwright-core", { recursive: true, force: true });
+  for (const name of [
+    "index.js",
+    "browsers.json",
+    "LICENSE",
+    "NOTICE",
+    "ThirdPartyNotices.txt",
+    "lib",
+    // Last, so an interrupted copy is never mistaken for a finished one.
+    "package.json",
+  ])
+    fs.cpSync(
+      "node_modules/playwright-core/" + name,
+      dir + "playwright-core/" + name,
+      { recursive: true },
+    );
+}
 const nodes = JSON.parse(
   fs.readFileSync("node_modules/lucide-static/icon-nodes.json"),
 );
@@ -74,6 +82,9 @@ const icons = Object.fromEntries(
 );
 fs.writeFileSync(dir + "icons.js", "export default " + JSON.stringify(icons));
 if (process.argv.includes("--package")) {
+  const { packager } = await import("@electron/packager");
+  const { flipFuses, FuseV1Options, FuseVersion } =
+    await import("@electron/fuses");
   const signing = process.argv.includes("--sign");
   const { RAY_SIGNTOOL: tool, RAY_CERT_THUMBPRINT: thumbprint } = process.env;
   if (
