@@ -27,7 +27,7 @@ fs.writeFileSync(
 );
 const requests = () =>
   fs.existsSync(log)
-    ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
+    ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map(JSON.parse)
     : [];
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const ago = (days) => {
