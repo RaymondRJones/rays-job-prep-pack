@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, "ui/**"]
     tags: ["v*"]
+    # Nothing here is tested or packaged. Tags always build.
+    paths-ignore: ["**.md", "docs/**", LICENSE]
 permissions:
   contents: read
 jobs:

@@ -1,14 +1,20 @@
 name: Windows security checks
 on:
+  # Build downloads runs the same checks on Windows for every push to main.
   pull_request:
-  push:
-    branches: [main]
+    # Nothing here is tested or packaged.
+    paths-ignore: ["**.md", "docs/**", LICENSE]
   schedule:
     - cron: "26 12 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces the run it makes outdated.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   windows:
