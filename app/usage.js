@@ -113,7 +113,8 @@ export function createUsage(ui) {
     prefs().usage = [...list.filter((x) => x !== old), next];
     save();
     draw();
-    if (plan.has(provider)) check(provider, 0);
+    // Asking starts the agent once more, so not after every request in a row.
+    if (plan.has(provider)) check(provider, 300000);
   }
   function open() {
     const rows = new Map();
