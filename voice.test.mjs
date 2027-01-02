@@ -20,6 +20,14 @@ fs.writeFileSync(
   `const fs=require("fs");const a=process.argv.slice(2).join(" ");
 const say=(v)=>console.log(JSON.stringify(v));
 if(a==="auth status")say({loggedIn:true});
+else if(a.includes("--chrome")){
+// One form, filled in, with questions left for the person.
+const tool=(id,name,input,text)=>{say({type:"assistant",message:{content:[{type:"tool_use",id,name:"mcp__claude-in-chrome__"+name,input}]}});
+say({type:"user",message:{content:[{type:"tool_result",tool_use_id:id,content:[{type:"text",text}]}]}})};
+process.stdin.once("data",()=>{tool("1","list_connected_browsers",{},JSON.stringify([{deviceId:"here",name:"Browser 1",isLocal:true}]));
+tool("2","select_browser",{deviceId:"here"},"Selected");
+const ask=(question,more)=>({question,options:[],required:false,long:false,...more});
+say({type:"result",is_error:false,result:JSON.stringify({status:"ready",fields:[],agreed:[],missing:[ask("Working hours?"),ask("Best result?",{long:true}),ask("On call?",{options:["Yes","No"]})]})})})}
 else if(a.startsWith("-p")){fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(fs.readFileSync(0,"utf8"))+"\\n");
 const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(go)}))return;clearInterval(timer);fs.rmSync(${JSON.stringify(go)});
 say({type:"result",is_error:false,result:"**Question.** Why \`Go\`?\\n\\n- Be *brief*"})},50)}`,
@@ -84,7 +92,14 @@ fs.writeFileSync(
   JSON.stringify({
     config: { provider: "Claude Code", model: "" },
     real: {
-      ...{ jobs: [], people: [], history: [], drafts: {}, profile: "" },
+      jobs: [
+        {
+          ...{ id: crypto.randomUUID(), name: "Engineer", company: "Globex" },
+          ...{ status: "Saved", date: "2026-12-01", due: "", next: "" },
+          ...{ notes: "Maps", channel: "https://jobs.example.com/1" },
+        },
+      ],
+      ...{ people: [], history: [], drafts: {}, profile: "" },
       ...{ resume: "CV", target: "Backend Engineer" },
     },
   }),
@@ -291,6 +306,57 @@ try {
   await says("The microphone was disconnected");
   assert.equal(await live(), 0);
   await idle();
+
+  // Questions at the final check of an application can be spoken as well.
+  await click("nav:Apply");
+  await p.locator('[data-job="all"]').check();
+  await click("hub-apply");
+  // Asks for the Chrome extensions only on a computer that lacks them.
+  await box.getByText(/^(One thing before|Send this to Globex)/).waitFor();
+  if (await box.getByText("One thing before").count())
+    await box.locator(".primary").click();
+  await box.getByText("Send this to Globex?").waitFor();
+  const speak = (name) =>
+    box.locator(`.voice[data-for$=":${name}"] button`).click();
+  const field = (name) => box.locator(`[name=${name}]`);
+  const heard = (name) =>
+    p.waitForFunction(
+      (name) =>
+        /Phrase/.test(document.querySelector(`dialog [name=${name}]`).value),
+      name,
+    );
+  // The notes, and each answer in words. A choice has no Speak button.
+  assert.equal(await box.locator(".voice").count(), 3);
+  await field("notes").fill("Pacific time.");
+  await speak("notes");
+  await heard("notes");
+  assert.match(await field("notes").inputValue(), /^Pacific time\. Phrase/);
+  // Speak on another question moves there. Only one microphone is on.
+  await speak("m0");
+  await heard("m0");
+  assert.equal(await live(), 1);
+  // Sending waits for the last words.
+  await box.locator("footer .primary").click();
+  await says("Adding your last words");
+  assert.equal(await live(), 0);
+  await p.waitForFunction(
+    () =>
+      [...document.querySelectorAll("dialog .voice button")].filter(
+        (el) => el.textContent === "Speak",
+      ).length === 3,
+  );
+  assert.ok(await box.getByText("Send this to Globex?").isVisible());
+  // Closing stops the microphone, and everything is still there.
+  await speak("m1");
+  await heard("m1");
+  await click("close");
+  await says("Stopped listening");
+  assert.equal(await live(), 0);
+  await click("assist-review");
+  for (const name of ["notes", "m0", "m1"])
+    assert.match(await field(name).inputValue(), /Phrase/, name);
+  await click("close");
+  await click("assist-stop");
 
   // Reading aloud needs a voice on this computer.
   await click("nav:AI tools");

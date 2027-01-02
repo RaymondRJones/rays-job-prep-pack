@@ -4,7 +4,14 @@ import { day, standing, resumeFor } from "./data.js";
 import { followUp, logged, onSimplify, update } from "./records.js";
 import { gallery, keepSent } from "./sent.js";
 import { clock, sentence } from "./usage.js";
-import { remember, shareable } from "./answers.js";
+import {
+  answerable,
+  answerPrompt,
+  gaps,
+  readAnswers,
+  remember,
+  shareable,
+} from "./answers.js";
 
 const steps = {
   signin: "The employer's site needs you to sign in or create an account.",
@@ -223,18 +230,123 @@ export function createAssist(ui) {
   const agree = (x) =>
     /^(privacy|interviewAi)$/.test(x.about) && x.options.length < 2;
   const draft = (x) => /^draft/i.test(x.source);
+  // What is written in the final check, by field, and where AI answers came
+  // from. Kept with the run, so closing the dialog loses nothing.
+  const dialog = () => document.querySelector("dialog");
+  const origin = ({ answer, guess, basis }) =>
+    !answer
+      ? "Needs you. " + (basis || "AI could not tell from what it knows.")
+      : (guess ? "A guess, so check it. " : "Written by AI. ") +
+        (gaps(answer) ? "Replace the parts in [brackets]. " : "") +
+        (basis && "Based on: " + basis);
+  // The questions an agent may answer. "name" is the field in the dialog.
+  const questions = ({ missing, fields }) => [
+    ...missing.flatMap((x, i) =>
+      !agree(x) && answerable(x.question) ? [{ ...x, name: "m" + i }] : [],
+    ),
+    ...fields.flatMap((x, i) =>
+      draft(x) && answerable(x.question)
+        ? [{ question: x.question, long: true, name: "f" + i }]
+        : [],
+    ),
+  ];
+  // Answers one question, or every one that is still empty.
+  async function answer(only) {
+    const mine = run,
+      form = dialog().querySelector("form"),
+      el = (name) => form.elements[name],
+      status = form.querySelector("#answer-status");
+    const list = questions(mine.result)
+      .filter((x) => (only ? x.name === only : !el(x.name).value.trim()))
+      .map((x) => ({ ...x, soFar: el(x.name).value.trim() }));
+    if (!list.length) {
+      status.textContent = "Every question AI may answer has an answer.";
+      return;
+    }
+    const config = ui.config().provider
+        ? ui.config()
+        : { provider: "Claude Code", model: "" },
+      id = crypto.randomUUID(),
+      stop = () => api.cancel(id),
+      buttons = [...form.querySelectorAll('[data-do^="assist-answer"]')];
+    dialog().addEventListener("close", stop, { once: true });
+    for (const b of buttons) b.disabled = true;
+    status.textContent = `${config.provider} is answering ${list.length === 1 ? "1 question" : list.length + " questions"}. Close this to stop.`;
+    const r = await api
+      .model(
+        config,
+        id,
+        answerPrompt(
+          list,
+          { ...facts(record()), limits: mine.limits },
+          el("notes").value.trim(),
+        ),
+      )
+      .catch((e) => ({ error: e.message }));
+    dialog().removeEventListener("close", stop);
+    ui.count("Answering application questions", config.provider, r);
+    // Closed or sent meanwhile.
+    if (run !== mine || !form.isConnected) return;
+    for (const b of buttons) b.disabled = false;
+    const found = r.error ? null : readAnswers(r.text ?? "", list);
+    if (!found) {
+      status.textContent = r.error
+        ? "That did not work. " + r.error.slice(0, 300)
+        : "The answer could not be read. Try again.";
+      return;
+    }
+    let done = 0;
+    for (const [i, x] of list.entries()) {
+      // Typed while the agent was working, which counts for more.
+      if (el(x.name).value.trim() !== x.soFar) continue;
+      const a = found[i];
+      if (a.answer) {
+        el(x.name).value = mine.typed[x.name] = a.answer;
+        done++;
+      }
+      mine.why[x.name] = origin(a);
+      form.querySelector("#why-" + x.name).textContent = mine.why[x.name];
+    }
+    const left = list.length - done;
+    status.textContent =
+      `${done === 1 ? "1 answer" : done + " answers"} filled in. Check each one.` +
+      (left
+        ? ` ${left === 1 ? "1 question needs" : left + " questions need"} you. Add a note and try again, or answer there.`
+        : "");
+  }
   function review() {
     ui.retract(review);
     const { fields, missing, agreed, note } = run.result,
       { limits = [] } = run,
       job = record(),
       mine = run;
-    const input = (x, name, value = "") =>
+    // The form can come back with other questions in the same places.
+    const asked = JSON.stringify(
+      [missing, fields].flat().map((x) => x.question),
+    );
+    if (mine.asked !== asked) {
+      mine.typed = { notes: mine.typed?.notes };
+      mine.why = {};
+      mine.asked = asked;
+    }
+    const helped = questions(run.result);
+    // Speak, ask AI, and a line on where the answer came from.
+    const help = (name, x) => {
+      const ai = helped.some((h) => h.name === name),
+        say = !x.options?.length;
+      return ai || say
+        ? `<div class="answer-help">${say ? speak(name) : ""}${ai ? btn("assist-answer:" + name, name[0] === "f" ? "Rewrite with AI" : "Answer with AI", "sparkles", "link") : ""}<small id="why-${name}" role="status">${esc(mine.why[name])}</small></div>`
+        : "";
+    };
+    // Text can be spoken instead. Choices can be told in the notes.
+    const speech = (name) => `data-speech="apply:${mine.id}:${name}"`,
+      speak = (name) => ui.speak(`apply:${mine.id}:${name}`, name !== "notes");
+    const input = (x, name, first = "", value = mine.typed[name] ?? first) =>
       x.options?.length
         ? `<select name="${name}" ${x.required ? "required" : ""}><option value="">Choose</option>${x.options.map((o) => `<option ${o === value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
         : x.long || draft(x)
-          ? `<textarea name="${name}" ${x.required ? "required" : ""}>${esc(value)}</textarea>`
-          : `<input name="${name}" value="${esc(value)}" ${x.required ? "required" : ""}>`;
+          ? `<textarea name="${name}" ${speech(name)} ${x.required ? "required" : ""}>${esc(value)}</textarea>`
+          : `<input name="${name}" ${speech(name)} value="${esc(value)}" ${x.required ? "required" : ""}>`;
     modal(
       "Send this to " + job.company + "?",
       `<p>${esc(job.name)}. The form is filled in and open in your Chrome. Nothing has been sent.</p>` +
@@ -242,14 +354,17 @@ export function createAssist(ui) {
           ? `<div class="notice warn">This job says: ${esc(limits.join(" · "))}</div>`
           : "") +
         (note ? `<div class="notice">${esc(note)}</div>` : "") +
+        (helped.length
+          ? `<h3>Answer with AI</h3><label>Notes for AI (optional)<textarea name="notes" ${speech("notes")} maxlength="4000" placeholder="Type or say what AI cannot know. For example: Pacific time, fine with on-call, no side work, remote since 2021.">${esc(mine.typed.notes)}</textarea></label>${speak("notes")}<div class="quick">${btn("assist-answers", "Answer all with AI", "sparkles")}</div><p class="hint" id="answer-status" role="status">Sends the questions, this job, your notes, resume, details, saved answers and the stories you allowed to ${esc(ui.config().provider || "Claude Code")}. Fills in only what is empty, for you to check.</p>`
+          : "") +
         (missing.length
-          ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
+          ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>${help("m" + i, x)}`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
           : "") +
         (mine.shots.length
           ? `<h3>The form in Chrome</h3>${gallery(mine.shots)}`
           : "") +
         (fields.some(draft)
-          ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>` : "")).join("")}`
+          ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>${help("f" + i, x)}` : "")).join("")}`
           : "") +
         (agreed.length
           ? `<h3>Agreed for you</h3><ul class="names">${agreed.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
@@ -257,6 +372,13 @@ export function createAssist(ui) {
         `<details ${missing.length ? "" : "open"}><summary>All answers (${fields.length})</summary><p>Is a name or contact detail wrong? ${btn("assist-setup", "Change my details", "", "link")}</p><dl class="facts sent-answers">${fields.map((x) => `<div><dt>${esc(x.question)}</dt><dd>${esc(x.value) || "Empty"}<small>${esc(x.source)}</small></dd></div>`).join("")}</dl></details>`,
       (v) => {
         if (run !== mine) return ui.close();
+        const gap = helped.find(
+          (x) => mine.why[x.name] && gaps(v[x.name] ?? ""),
+        );
+        if (gap) {
+          dialog().querySelector(`[name=${gap.name}]`).focus();
+          return ui.problem("Replace the parts in [brackets] before sending.");
+        }
         const answers = [
           ...missing.flatMap((x, i) =>
             v["m" + i]?.trim()
@@ -315,6 +437,14 @@ export function createAssist(ui) {
         '<span class="spacer"></span>' +
         btn("close", "Not yet"),
     );
+    const form = dialog().querySelector("form");
+    form.oninput = form.onchange = (e) => {
+      if (
+        /^(notes|[mf]\d+)$/.test(e.target.name) &&
+        e.target.type !== "checkbox"
+      )
+        mine.typed[e.target.name] = e.target.value;
+    };
   }
   // Puts what the person wrote into the list of answers.
   function settle(mine, given, edited) {
@@ -482,6 +612,8 @@ export function createAssist(ui) {
         ui.problem("Couldn’t open Google Chrome.");
     },
     "assist-review": review,
+    "assist-answers": () => void answer(),
+    "assist-answer": (name) => void answer(name),
     "assist-continue"() {
       why = "";
       begin(waiting());
@@ -545,10 +677,18 @@ export function createAssist(ui) {
     run?.step === "review" && !record()?.opened
       ? () => run?.step === "review" && actions["assist-again"]()
       : null;
+  // Words spoken into the final check, which has closed since.
+  function late(name, add) {
+    const [, id, field] = name.split(":");
+    if (run?.id === id && run.typed)
+      run.typed[field] = add(run.typed[field] ?? "");
+  }
   return {
     actions,
     active,
     again,
+    late,
+    back: () => run?.step === "review" && review(),
     begin,
     card,
     waiting: () => (run ? [] : waiting()),

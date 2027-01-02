@@ -178,6 +178,7 @@ const assist = createAssist({
   lock,
   problem,
   manual: (ids) => hub.manual(ids),
+  speak: (name, short) => voice.bar(name, short),
   count: usage.count,
   local: () => state.prefs,
   esc,
@@ -311,7 +312,11 @@ createSuggestions({
     assist.begin(ids);
   },
 });
-const voice = createVoice({ markdown: (text) => markdown(text) });
+const voice = createVoice({
+  markdown: (text) => markdown(text),
+  late: assist.late,
+  back: assist.back,
+});
 const stories = createStories({ configure, generate, voice });
 const resumes = createResumes();
 const schedules = createSchedules({ enqueue });

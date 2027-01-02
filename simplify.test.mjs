@@ -87,6 +87,8 @@ else if(input.startsWith("Call get_job")){use("get_job",{},JSON.stringify({descr
 else if(input.includes("search_jobs")){use("search_jobs",{},"jobs");end(input.includes("job title")?w.aimed:w.matches)}
 else if(input.includes("Job Tracker"))end(w.tracker);
 else process.exit(1)}
+else if(a.startsWith("-p")&&w.answers){const input=fs.readFileSync(0,"utf8");note({answers:input});
+say({type:"result",is_error:false,result:"Here: "+JSON.stringify({answers:JSON.parse(input).questions.map((x)=>({id:x.id,...w.answers[x.question]}))})})}
 else if(a.startsWith("-p")){fs.readFileSync(0);say({type:"result",is_error:false,result:w.review})}`,
 );
 const windows = process.platform === "win32";
@@ -268,6 +270,11 @@ try {
       missing("I accept the privacy policy", {
         ...{ about: "privacy", options: ["I accept"] },
       }),
+      missing("Working hours?", { required: false }),
+      missing("Best result?", { required: false, long: true }),
+      missing("Level?", { required: false, options: ["Senior", "Staff"] }),
+      missing("Gender", { required: false }),
+      missing("Answer without using AI: why us?", { required: false }),
     ],
     agreed: ["Interview rules"],
   };
@@ -337,6 +344,68 @@ try {
     chrome().at(-1).input,
     /"Name to use on applications","answer":"Ray Tester"/,
   );
+  // AI can answer what is missing. It gets the notes, leaves what it does not
+  // know to the person, and never sees personal or no-AI questions.
+  const reply = (answer, basis, guess = false) => ({ answer, basis, guess });
+  set({
+    answers: {
+      "Clearance?": reply("", "Do you hold a clearance?"),
+      "Working hours?": reply("9 to 5 Pacific <b>", "Your notes"),
+      "Best result?": reply("I cut it by [how much?]", "Resume"),
+      "Level?": reply("senior", "Current title", true),
+    },
+  });
+  assert.equal(await ask.locator('[data-do^="assist-answer:"]').count(), 5);
+  for (const name of ["m1", "m5", "m6", "f0"])
+    assert.equal(
+      await ask.locator(`[data-do="assist-answer:${name}"]`).count(),
+      0,
+      name,
+    );
+  await ask.locator("[name=notes]").fill("Pacific time");
+  await click("assist-answers");
+  await ask.getByText("3 answers filled in").waitFor();
+  const asked = JSON.parse(calls().findLast((c) => c.answers).answers);
+  assert.equal(asked.notes, "Pacific time");
+  assert.equal(asked.job.company, "Globex");
+  assert.deepEqual(
+    asked.questions.map((x) => x.question),
+    ["Clearance?", "Working hours?", "Best result?", "Level?"],
+  );
+  const why = (name) => ask.locator("#why-" + name).innerText();
+  assert.equal(
+    await ask.locator("[name=m2]").inputValue(),
+    "9 to 5 Pacific <b>",
+  );
+  assert.equal(await ask.locator("[name=m4]").inputValue(), "Senior");
+  assert.equal(await ask.locator("[name=m0]").inputValue(), "");
+  assert.match(await why("m0"), /^Needs you\. Do you hold/);
+  assert.match(await why("m4"), /^A guess, so check it/);
+  await shot("answers");
+  // Closing keeps it all. One question can be asked again, with what is there.
+  await click("close");
+  await click("assist-review");
+  assert.equal(await ask.locator("[name=notes]").inputValue(), "Pacific time");
+  assert.equal(await ask.locator("[name=m4]").inputValue(), "Senior");
+  set({ answers: { "Proudest project?": reply("I moved it well.", "Story") } });
+  await ask.locator('[data-do="assist-answer:f1"]').click();
+  await ask.getByText("1 answer filled in").waitFor();
+  assert.equal(await ask.locator("[name=f1]").inputValue(), "I moved it well.");
+  assert.equal(
+    JSON.parse(calls().findLast((c) => c.answers).answers).questions[0].soFar,
+    "I moved it.",
+  );
+  set({ answers: undefined });
+  // A gap it left may not reach the employer.
+  await ask.locator("[name=m0]").selectOption("No");
+  await ask.locator("[name=m1]").check();
+  await ask.locator(".primary").click();
+  await p.getByText("in [brackets] before sending").waitFor();
+  assert.ok(!calls().some((c) => /approved submitting/.test(c.input ?? "")));
+  for (const name of ["m2", "m3"]) await ask.locator(`[name=${name}]`).fill("");
+  for (const name of ["m0", "m4"])
+    await ask.locator(`[name=${name}]`).selectOption("");
+  await ask.locator("[name=m1]").uncheck();
   // A missing answer has to be given before anything can be sent.
   await ask.locator(".primary").click();
   assert.ok(!calls().some((c) => /approved submitting/.test(c.input ?? "")));

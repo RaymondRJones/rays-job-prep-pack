@@ -1103,3 +1103,20 @@ textarea.report {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* Under a question in the final check: ask AI, and where its answer came from. */
+.answer-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: -8px;
+}
+.answer-help .voice {
+  min-height: 0;
+  margin: 0;
+}
+.answer-help small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
