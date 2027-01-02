@@ -1112,6 +1112,10 @@ textarea.report {
   gap: 4px 12px;
   margin-top: -8px;
 }
+.answer-help .voice {
+  min-height: 0;
+  margin: 0;
+}
 .answer-help small {
   color: var(--muted);
   font-size: var(--text-xs);

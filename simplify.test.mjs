@@ -357,7 +357,11 @@ try {
   });
   assert.equal(await ask.locator('[data-do^="assist-answer:"]').count(), 5);
   for (const name of ["m1", "m5", "m6", "f0"])
-    assert.equal(await ask.locator("#why-" + name).count(), 0, name);
+    assert.equal(
+      await ask.locator(`[data-do="assist-answer:${name}"]`).count(),
+      0,
+      name,
+    );
   await ask.locator("[name=notes]").fill("Pacific time");
   await click("assist-answers");
   await ask.getByText("3 answers filled in").waitFor();

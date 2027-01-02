@@ -330,17 +330,23 @@ export function createAssist(ui) {
       mine.asked = asked;
     }
     const helped = questions(run.result);
-    // One button and a line on where the answer came from, under the field.
-    const help = (name) =>
-      helped.some((x) => x.name === name)
-        ? `<div class="answer-help">${btn("assist-answer:" + name, name[0] === "f" ? "Rewrite with AI" : "Answer with AI", "sparkles", "link")}<small id="why-${name}" role="status">${esc(mine.why[name])}</small></div>`
+    // Speak, ask AI, and a line on where the answer came from.
+    const help = (name, x) => {
+      const ai = helped.some((h) => h.name === name),
+        say = !x.options?.length;
+      return ai || say
+        ? `<div class="answer-help">${say ? speak(name) : ""}${ai ? btn("assist-answer:" + name, name[0] === "f" ? "Rewrite with AI" : "Answer with AI", "sparkles", "link") : ""}<small id="why-${name}" role="status">${esc(mine.why[name])}</small></div>`
         : "";
+    };
+    // Text can be spoken instead. Choices can be told in the notes.
+    const speech = (name) => `data-speech="apply:${mine.id}:${name}"`,
+      speak = (name) => ui.speak(`apply:${mine.id}:${name}`, name !== "notes");
     const input = (x, name, first = "", value = mine.typed[name] ?? first) =>
       x.options?.length
         ? `<select name="${name}" ${x.required ? "required" : ""}><option value="">Choose</option>${x.options.map((o) => `<option ${o === value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
         : x.long || draft(x)
-          ? `<textarea name="${name}" ${x.required ? "required" : ""}>${esc(value)}</textarea>`
-          : `<input name="${name}" value="${esc(value)}" ${x.required ? "required" : ""}>`;
+          ? `<textarea name="${name}" ${speech(name)} ${x.required ? "required" : ""}>${esc(value)}</textarea>`
+          : `<input name="${name}" ${speech(name)} value="${esc(value)}" ${x.required ? "required" : ""}>`;
     modal(
       "Send this to " + job.company + "?",
       `<p>${esc(job.name)}. The form is filled in and open in your Chrome. Nothing has been sent.</p>` +
@@ -349,16 +355,16 @@ export function createAssist(ui) {
           : "") +
         (note ? `<div class="notice">${esc(note)}</div>` : "") +
         (helped.length
-          ? `<h3>Answer with AI</h3><label>Notes for AI (optional)<textarea name="notes" maxlength="4000" placeholder="For example: Pacific time, fine with on-call, no side work, remote since 2021.">${esc(mine.typed.notes)}</textarea></label><div class="quick">${btn("assist-answers", "Answer all with AI", "sparkles")}</div><p class="hint" id="answer-status" role="status">Sends the questions, this job, your notes, resume, details, saved answers and the stories you allowed to ${esc(ui.config().provider || "Claude Code")}. Fills in only what is empty, for you to check.</p>`
+          ? `<h3>Answer with AI</h3><label>Notes for AI (optional)<textarea name="notes" ${speech("notes")} maxlength="4000" placeholder="Type or say what AI cannot know. For example: Pacific time, fine with on-call, no side work, remote since 2021.">${esc(mine.typed.notes)}</textarea></label>${speak("notes")}<div class="quick">${btn("assist-answers", "Answer all with AI", "sparkles")}</div><p class="hint" id="answer-status" role="status">Sends the questions, this job, your notes, resume, details, saved answers and the stories you allowed to ${esc(ui.config().provider || "Claude Code")}. Fills in only what is empty, for you to check.</p>`
           : "") +
         (missing.length
-          ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>${help("m" + i)}`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
+          ? `<h3>Needs your answer</h3>${missing.map((x, i) => (agree(x) ? `<label class="check"><input type="checkbox" name="m${i}" value="${esc(x.options[0] ?? "I agree")}" ${x.required ? "required" : ""}><span>${esc(x.question)}</span></label>` : `<label>${esc(x.question)}${x.required ? "" : " (optional)"}${input(x, "m" + i)}</label>${help("m" + i, x)}`)).join("")}<label class="check"><input type="checkbox" name="keep" checked>Remember these for next time</label>`
           : "") +
         (mine.shots.length
           ? `<h3>The form in Chrome</h3>${gallery(mine.shots)}`
           : "") +
         (fields.some(draft)
-          ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>${help("f" + i)}` : "")).join("")}`
+          ? `<h3>Written for you</h3><p>Check that every word is true. You can edit them here.</p>${fields.map((x, i) => (draft(x) ? `<label>${esc(x.question)}${input(x, "f" + i, x.value)}</label>${help("f" + i, x)}` : "")).join("")}`
           : "") +
         (agreed.length
           ? `<h3>Agreed for you</h3><ul class="names">${agreed.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
@@ -671,10 +677,18 @@ export function createAssist(ui) {
     run?.step === "review" && !record()?.opened
       ? () => run?.step === "review" && actions["assist-again"]()
       : null;
+  // Words spoken into the final check, which has closed since.
+  function late(name, add) {
+    const [, id, field] = name.split(":");
+    if (run?.id === id && run.typed)
+      run.typed[field] = add(run.typed[field] ?? "");
+  }
   return {
     actions,
     active,
     again,
+    late,
+    back: () => run?.step === "review" && review(),
     begin,
     card,
     waiting: () => (run ? [] : waiting()),

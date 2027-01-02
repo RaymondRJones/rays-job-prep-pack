@@ -3,7 +3,7 @@
 // nothing is saved or sent by itself.
 import { on } from "./actions.js";
 import { $, btn, dialog, esc, main } from "./dom.js";
-import { modal, problem, toast } from "./messages.js";
+import { closed, modal, problem, toast } from "./messages.js";
 import { tick } from "./shell.js";
 import { data, draftName, running, save, session, state } from "./state.js";
 
@@ -96,7 +96,9 @@ const refusals = {
     "Couldn’t use the microphone. Another program may be using it.",
 };
 
-export function createVoice({ markdown }) {
+// "late" gets words that arrive after a dialog was closed, and "back" opens it
+// again once the speech model is there. Both get the name of the box.
+export function createVoice({ markdown, late, back }) {
   let model = { ready: false, size: 0 };
   const known = api.speech().then((found) => (model = found));
   const megabytes = () => (model.size / 1e6).toFixed(1) + " MB";
@@ -138,11 +140,19 @@ export function createVoice({ markdown }) {
 
   // What is being dictated: the box it goes to, and how far it is.
   let take = null;
+  // A box in a dialog has its name in data-speech. Others are named by draft.
+  const inDialog = (name) =>
+    dialog.open &&
+    [...dialog.querySelectorAll("[data-speech]")].find(
+      (el) => el.dataset.speech === name,
+    );
   const boxOf = (t) =>
     data === t.store &&
-    [...main.querySelectorAll("#reply textarea, #story [name=text]")].find(
-      (el) => draftName(el) === t.name,
-    );
+    (t.dialog
+      ? inDialog(t.name)
+      : [...main.querySelectorAll("#reply textarea, #story [name=text]")].find(
+          (el) => draftName(el) === t.name,
+        ));
   const join = (text, more) =>
     text.trim()
       ? text.trimEnd() + (/\n\s*$/.test(text) ? "\n" : " ") + more
@@ -161,6 +171,7 @@ export function createVoice({ markdown }) {
       box.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
+    if (t.dialog) return late(t.name, (now) => join(now, text));
     // Someone who left the page still finds their last words in the box.
     const [kind, id] = t.name.split(":"),
       { history, stories = [] } = t.store;
@@ -218,7 +229,8 @@ export function createVoice({ markdown }) {
   async function begin(box) {
     hush();
     const t = (take = {
-      ...{ name: draftName(box), store: data, stage: "starting" },
+      ...{ name: box.dataset.speech ?? draftName(box), store: data },
+      ...{ stage: "starting", dialog: !!box.dataset.speech },
       ...{ since: Date.now(), heard: Date.now(), work: Promise.resolve() },
     });
     draw();
@@ -275,31 +287,38 @@ export function createVoice({ markdown }) {
   }
   function listen(t, block) {
     if (take !== t || t.stage !== "listening") return;
+    // A dialog can close, or another can take its place, without the page being
+    // drawn. The microphone must not stay on for a box nobody sees.
+    if (t.dialog && !boxOf(t))
+      return stop("Stopped listening. What you said is kept.");
     const { level, voice } = t.split.add(block);
     if (voice) t.heard = Date.now();
     if (Date.now() - t.heard > quietTime)
       return stop("Stopped listening after two minutes of silence.");
-    const meter = main.querySelector(".voice .meter i");
+    const meter = document.querySelector(".voice .meter i");
     // Loudness is heard in steps of ten times, so show it that way.
     const loud = Math.max(0, Math.min(1, 1 + Math.log10(level || 1e-9) / 2.5));
     if (meter) meter.style.width = Math.round(loud * 100) + "%";
   }
 
   // The controls under a text box, by the name of its draft.
-  function inside(name) {
+  function inside(name, short) {
     const stage = take?.store === data && take.name === name && take.stage;
     if (stage === "finishing")
       return '<span class="spin"></span><small>Adding your last words…</small>';
     if (stage)
       return `${btn("voice", "Stop", "square")}<span class="meter" aria-hidden="true"><i></i></span><time data-since="${take.since}">0:00</time><small>${stage === "starting" ? "Starting the microphone…" : "Listening. Text appears when you pause."}</small>`;
-    return `${btn("voice", "Speak", "mic")}<small>English only. Turned into text on this computer.</small>`;
+    return short
+      ? btn("voice", "Speak", "mic", "link")
+      : `${btn("voice", "Speak", "mic")}<small>English only. Turned into text on this computer.</small>`;
   }
-  const bar = (name) =>
-    `<div class="voice" data-for="${esc(name)}">${inside(name)}</div>`;
+  // A short one leaves out the explanation, where there are several.
+  const bar = (name, short = false) =>
+    `<div class="voice" data-for="${esc(name)}" ${short ? "data-short" : ""}>${inside(name, short)}</div>`;
   function draw() {
     for (const el of document.querySelectorAll(".voice")) {
       const focused = el.contains(document.activeElement);
-      el.innerHTML = inside(el.dataset.for);
+      el.innerHTML = inside(el.dataset.for, "short" in el.dataset);
       if (focused) (el.querySelector("button") ?? main).focus();
     }
     for (const el of document.querySelectorAll("[data-read]"))
@@ -308,6 +327,7 @@ export function createVoice({ markdown }) {
   }
 
   // The download only starts from this dialog.
+  let then = null;
   function consent(error) {
     modal(
       "Turn speech into text?",
@@ -335,7 +355,10 @@ export function createVoice({ markdown }) {
     const open = dialog.open && form.isConnected;
     if (result.error)
       return open ? consent(result.error) : problem(result.error);
-    if (open) dialog.close();
+    if (open) {
+      await closed();
+      if (then) back(then);
+    }
     toast("Ready. Choose Speak to start.");
   }
   api.onSpeech((part) => {
@@ -352,7 +375,7 @@ export function createVoice({ markdown }) {
       "Speech to text",
       model.ready
         ? `The speech model uses ${megabytes()}. Sound never leaves this computer and is never saved.`
-        : "Choose Speak beside a story or a reply to set it up. Sound never leaves this computer.",
+        : "Choose Speak beside a story, a reply or an application question to set it up. Sound never leaves this computer.",
       model.ready
         ? btn("speech-remove", "Delete speech model", "trash")
         : btn("speech-get", "Set up", "mic"),
@@ -437,7 +460,8 @@ export function createVoice({ markdown }) {
     const button = e.target.closest("[data-do]")?.dataset.do;
     if (!form || !form.contains(e.target)) return;
     if (button === "story-discard") return drop();
-    if (e.type === "click" && button !== "story-score") return;
+    if (e.type === "click" && !/^(story-score$|assist-answer)/.test(button))
+      return;
     e.preventDefault();
     e.stopPropagation();
     stop("Adding your last words. Check the text, then choose it again.");
@@ -456,16 +480,22 @@ export function createVoice({ markdown }) {
   });
   on({
     async voice(k, id, button) {
-      if (take) return stop();
-      const box = button
-        .closest("form")
-        .querySelector("[name=text], [name=answer]");
+      const name = button.closest(".voice").dataset.for,
+        box =
+          inDialog(name) ||
+          button.closest("form").querySelector("[name=text], [name=answer]");
+      // Speaking moves to another box after the last words are in this one.
+      const same = take?.name === name;
+      if (take) await stop();
+      if (same) return;
       await known;
+      then = box.dataset.speech ?? null;
       if (!model.ready) return consent();
       if (box.isConnected && !take) begin(box);
     },
     async "speech-get"() {
       await known;
+      then = null;
       consent();
     },
     async "speech-remove"() {
