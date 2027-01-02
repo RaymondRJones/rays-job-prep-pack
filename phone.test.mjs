@@ -520,11 +520,11 @@ try {
   });
   const four = await join(base, await pair());
   // The list follows the answer, so the second one has the newest.
-  const fresh = async () => {
+  const newest = async () => {
     await four.ask("state");
     await four.ask("state");
   };
-  await fresh();
+  await newest();
   const acme = four.state.jobs.find((x) => x.company === "Acme").key;
   assert.equal(four.state.apply, false);
   assert.equal(four.state.run, undefined);
@@ -589,7 +589,7 @@ try {
     "I moved 14 services.",
   );
   // An approval counts only for the form as it was shown, and complete.
-  await fresh();
+  await newest();
   const { look } = four.state.run;
   assert.ok((await four.ask("submit", { look: "old", values: {} })).error);
   assert.ok((await four.ask("submit", { look, values: {} })).error);
