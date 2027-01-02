@@ -323,6 +323,20 @@ try {
   );
   assert.ok(await p.locator("#assist-shot").isVisible());
   await shot("review");
+  // A wrong name can be changed right here. The form is then filled in again
+  // with it, and nothing is sent.
+  const fills = chrome().length;
+  await ask.getByText(/^All answers/).click();
+  await ask.getByText("Change my details").click();
+  await ask.locator("[name=preferredName]").fill("Ray Tester");
+  await ask.locator(".primary").click();
+  await p.getByText("Fill it in again").click();
+  await ask.getByText("Send this to Globex?").waitFor();
+  assert.equal(chrome().length, fills + 1);
+  assert.match(
+    chrome().at(-1).input,
+    /"Name to use on applications","answer":"Ray Tester"/,
+  );
   // A missing answer has to be given before anything can be sent.
   await ask.locator(".primary").click();
   assert.ok(!calls().some((c) => /approved submitting/.test(c.input ?? "")));

@@ -7,6 +7,7 @@ import { createAssist } from "./assist.js";
 import { createApply } from "./apply.js";
 import { createChanges } from "./changes.js";
 import { createConversation } from "./conversation.js";
+import { createDetails } from "./details.js";
 import { createDocuments } from "./documents.js";
 import {
   $,
@@ -266,7 +267,24 @@ document.addEventListener("change", (e) => {
 const { nextStep, configure } = createAgent(usage);
 const { drawSheets, paper, linkedinHelp, upload, keepFile, openLinkedin } =
   createDocuments({ product });
+const details = createDetails({
+  esc,
+  btn,
+  lock,
+  modal,
+  toast,
+  dialog,
+  save,
+  render,
+  count: usage.count,
+  close: () => dialog.close(),
+  data: () => data,
+  config: () => state.config,
+  answers: () => applying.manage(),
+  again: () => assist.again(),
+});
 const { profileFields, unsavedProfile, profile, profileState } = createProfile({
+  details,
   keepFile,
   linkedinHelp,
   nextStep,
@@ -369,6 +387,7 @@ createKeyboard({ closePane, dismissRole, edit, moveResult, palette });
 on(hub.actions);
 on(phone.actions);
 on(assist.actions);
+on(details.actions);
 on(sent.actions);
 on(usage.actions);
 on(rates.actions);

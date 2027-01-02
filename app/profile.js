@@ -7,6 +7,7 @@ import { render } from "./shell.js";
 import { data, drafts, dropDrafts, editing, save, starting } from "./state.js";
 
 export function createProfile({
+  details,
   keepFile,
   linkedinHelp,
   nextStep,
@@ -70,7 +71,12 @@ export function createProfile({
       render();
       save().then((ok) => {
         if (!ok) return;
-        toast("Profile saved");
+        toast(
+          "Profile saved",
+          details.missing()
+            ? [["Fill in my details from it", details.openFilled]]
+            : [],
+        );
         nextStep();
       });
     },
