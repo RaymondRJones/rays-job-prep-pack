@@ -176,6 +176,11 @@ const applying = createApply({
 });
 const assist = createAssist({
   changed: () => phone.changed(),
+  // An application waits for the person, who may be anywhere.
+  alert(text) {
+    alertAway(text);
+    phone.alert(text);
+  },
   lock,
   problem,
   manual: (ids) => hub.manual(ids),

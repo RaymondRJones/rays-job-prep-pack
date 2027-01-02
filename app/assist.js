@@ -61,6 +61,7 @@ export function createAssist(ui) {
     keep();
     redraw();
     ui.notify("Applying is paused. Open Apply to continue.");
+    ui.alert("Your plan’s limit was reached, so applying is paused");
   }
   const count = (r) => ui.count("Filling in applications", "Claude Code", r);
   const record = () => run?.store.jobs.find((x) => x.id === run.job);
@@ -213,6 +214,24 @@ export function createAssist(ui) {
     run.text = message;
     redraw();
     ui.notify(asks());
+    ui.alert(
+      ["lost", "closed"].includes(run.step)
+        ? "An application could not be filled in"
+        : "An application needs you at your computer",
+    );
+  }
+  // Says how much is left to do, and never where someone applies, since others
+  // may see the screen.
+  function ready({ result, typed }) {
+    const open = result.missing.filter(
+      (x, i) => x.required && !typed["m" + i]?.trim(),
+    ).length;
+    ui.alert(
+      "An application is ready to check" +
+        (open
+          ? `. ${open === 1 ? "1 question needs" : open + " questions need"} your answer`
+          : ""),
+    );
   }
   async function show(mine, r) {
     count(r);
@@ -226,6 +245,7 @@ export function createAssist(ui) {
     mine.result = r;
     mine.shots = r.shots ?? [];
     if (!(await check(mine, "Filled in. Check it before it is sent."))) return;
+    ready(mine);
     if (ui.page() === "Apply" && !document.querySelector("dialog").open)
       review();
     else
@@ -599,7 +619,13 @@ export function createAssist(ui) {
       delete job.opened;
       mine.result = { ...mine.result, missing: r.missing, note: r.note };
       ui.save();
-      await check(mine, "The form needs something else before it can be sent.");
+      if (
+        await check(
+          mine,
+          "The form needs something else before it can be sent.",
+        )
+      )
+        ready(mine);
       return;
     }
     mine.step = "unsure";
@@ -608,6 +634,7 @@ export function createAssist(ui) {
       " It may have been sent, so check the tab in Chrome before trying again.";
     ui.save();
     redraw();
+    ui.alert("Check whether an application was sent");
   }
   const where = () => (run.browser ? "Using Chrome: " + run.browser : "");
   const preview = () =>

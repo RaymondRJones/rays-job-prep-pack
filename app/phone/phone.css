@@ -297,6 +297,7 @@ dialog {
 dialog::backdrop {
   background: #000b;
 }
+ol,
 dialog ul {
   display: grid;
   gap: 8px;

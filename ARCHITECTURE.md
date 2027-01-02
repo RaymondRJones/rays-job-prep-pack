@@ -15,6 +15,7 @@ Files ending in `.cjs` run in the main process. `preload.cjs` lists everything t
 | `boards.cjs`, `companies.json` | Open jobs from employers' public job boards                    |
 | `updates.cjs`                  | Asks GitHub for newer releases                                 |
 | `phone.cjs`                    | Paired phones and the encrypted connection to them             |
+| `push.cjs`                     | Notifications for paired phones whose page is closed           |
 | `speech.cjs`                   | Downloads, checks and deletes the speech model                 |
 
 Everything else in `app` runs in the page.

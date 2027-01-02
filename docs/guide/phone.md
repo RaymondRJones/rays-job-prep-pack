@@ -13,7 +13,21 @@ This is off at first. On the computer, choose **Use from your phone** and turn o
 3. Edit anything. Under **Notes for AI** you can say what AI could not know, and choose **Suggest answers**. Your phone's keyboard can take dictation.
 4. Choose **Submit application**. **Nothing is sent before that**, and each application needs its own yes.
 
-Your phone gets no notification, so open the page again to see how far it is. If a site asks you to sign in or to prove you are human, that one waits for you at the computer, and you can go on with the next. Screenshots of the form stay on the computer.
+If a site asks you to sign in or to prove you are human, that one waits for you at the computer, and you can go on with the next. Screenshots of the form stay on the computer.
+
+## Get a notification when you are needed
+
+With **Apply from my phone** on, choose **Turn on notifications** on your phone. It then tells you when an application is ready to check, how many questions need your answer, and when a site, Chrome or your plan's limit holds things up. This works with the page closed. Tap the notification to open the final check. Nothing is sent from the notification itself.
+
+Notifications never name the company, since others may see your screen. They are skipped while you are using RayJobPrep on the computer. To stop them, choose **Turn off notifications** at the bottom of the page.
+
+**On an iPhone** they work only from the Home Screen:
+
+1. On the computer, choose **Use from your phone**, then **Add a phone** or **Add another phone**, and scan the code.
+2. On the page that opens, choose **Copy for Home Screen**. Do not choose **Connect** there, because a code works once.
+3. Choose **Share**, then **Add to Home Screen**.
+4. Open RayJobPrep from the Home Screen, paste the code and confirm on the computer. Do this within 10 minutes of making the code.
+5. Choose **Turn on notifications**.
 
 ## What it needs
 

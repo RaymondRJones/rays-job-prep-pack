@@ -4,10 +4,94 @@
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { _electron, chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import * as c from "./app/phone/link.mjs";
+import { seal, subscription } from "./app/push.cjs";
+
+// The example in RFC 8291, so that real browsers can read what is sent.
+const b64 = (text) => Buffer.from(text, "base64url");
+const sender = crypto.createECDH("prime256v1");
+sender.setPrivateKey(b64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"));
+const example = {
+  p256dh:
+    "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+  auth: "BTBZMqHH6r4Tts7J_aSIgg",
+};
+assert.equal(
+  seal(
+    "When I grow up, I want to be a watermelon",
+    example,
+    b64("DGv6ra1nlYgDCS1FRnbzlw"),
+    sender,
+  ).toString("base64url"),
+  "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
+);
+// A phone can only name the services phones really use.
+for (const [endpoint, good] of [
+  ["https://fcm.googleapis.com/fcm/send/a", true],
+  ["https://web.push.apple.com/a", true],
+  ["https://updates.push.services.mozilla.com/wpush/v2/a", true],
+  ["http://fcm.googleapis.com/a", false],
+  ["https://fcm.googleapis.com:8443/a", false],
+  ["https://evilpush.apple.com/a", false],
+  ["https://push.apple.com.evil.example/a", false],
+  ["https://127.0.0.1/a", false],
+  ["nonsense", false],
+])
+  assert.equal(!!subscription({ endpoint, keys: example }), good, endpoint);
+assert.equal(
+  subscription({ endpoint: "https://web.push.apple.com/a", keys: {} }),
+  null,
+);
+
+// Stands in for the service of a phone's browser, and for the browser's key.
+const browser = crypto.createECDH("prime256v1");
+const theirs = {
+  p256dh: browser.generateKeys("base64url"),
+  auth: crypto.randomBytes(16).toString("base64url"),
+};
+const pushed = [];
+let answer = 201;
+const service = http.createServer(async (req, res) => {
+  const parts = [];
+  for await (const x of req) parts.push(x);
+  pushed.push({ headers: req.headers, body: Buffer.concat(parts) });
+  res.writeHead(answer).end();
+});
+await new Promise((done) => service.listen(0, "127.0.0.1", done));
+const pushes = "http://127.0.0.1:" + service.address().port;
+function unseal(body) {
+  const salt = body.subarray(0, 16),
+    key = body.subarray(21, 86);
+  const derive = (from, salted, info, size) =>
+    Buffer.from(crypto.hkdfSync("sha256", from, salted, info, size));
+  const shared = derive(
+    browser.computeSecret(key),
+    b64(theirs.auth),
+    Buffer.concat([
+      Buffer.from("WebPush: info\0"),
+      browser.getPublicKey(),
+      key,
+    ]),
+    32,
+  );
+  const open = crypto.createDecipheriv(
+    "aes-128-gcm",
+    derive(shared, salt, "Content-Encoding: aes128gcm\0", 16),
+    derive(shared, salt, "Content-Encoding: nonce\0", 12),
+  );
+  open.setAuthTag(body.subarray(-16));
+  const text = Buffer.concat([
+    open.update(body.subarray(86, -16)),
+    open.final(),
+  ]);
+  assert.equal(text.at(-1), 2);
+  return text.subarray(0, -1).toString();
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ray-phone-"));
 const bin = path.join(tmp, "bin");
@@ -99,6 +183,7 @@ const launch = async (address) => {
     env: {
       ...process.env,
       ...{ USERPROFILE: tmp, HOME: tmp, RAY_PHONE_RELAY: address },
+      RAY_TEST_PUSH: pushes,
       PATH: bin + path.delimiter + process.env.PATH,
     },
   });
@@ -118,7 +203,12 @@ const launch = async (address) => {
     const ready = { claude: true, chrome: true, helper: true, simplify: true };
     ipcMain.removeHandler("assistReady");
     ipcMain.handle("assistReady", () => ready);
+    // Keeps what would show up outside the window.
+    globalThis.shown = [];
+    ipcMain.removeHandler("notify");
+    ipcMain.handle("notify", (_, text) => shown.push(text) > 0);
   });
+  await p.evaluate(() => (document.hasFocus = () => false));
 };
 const click = (s) => p.locator(`[data-do="${s}"]`).first().click();
 const jobs = () =>
@@ -535,12 +625,74 @@ try {
   await click("phone");
   await p.locator("#phone-apply").check();
   await shot(p, "apply-setting");
+  // The phone asks for notifications, and the first one shows that they work.
+  await context.grantPermissions(["notifications"]);
+  await phone.evaluate(
+    ([endpoint, keys]) => {
+      PushManager.prototype.subscribe = async (options) => {
+        window.subscribed = options;
+        return {
+          toJSON: () => ({ endpoint, keys }),
+          unsubscribe: async () => (window.ended = true),
+        };
+      };
+    },
+    [pushes + "/phone", theirs],
+  );
+  const turnOn = phone.getByText("Turn on notifications", { exact: true });
+  await turnOn.waitFor();
+  await shot(phone, "phone-alerts");
+  answer = 500;
+  await turnOn.click();
+  await phone.getByText("could not send a notification").waitFor();
+  answer = 201;
+  await turnOn.click();
+  await phone.getByText("Turn off notifications").waitFor();
+  assert.equal(await turnOn.count(), 0);
+  assert.match(unseal(pushed.at(-1).body), /Notifications are on/);
+  // Signed with the key the phone was given, for this service.
+  const [, token, sentKey] = pushed
+    .at(-1)
+    .headers.authorization.match(/^vapid t=(\S+), k=(\S+)$/);
+  const serverKey = Buffer.from(
+    await phone.evaluate(() => [...subscribed.applicationServerKey]),
+  );
+  assert.equal(serverKey.toString("base64url"), sentKey);
+  const [head, claims, signature] = token.split(".");
+  assert.equal(JSON.parse(b64(claims)).aud, pushes);
+  assert.ok(
+    crypto.verify(
+      "sha256",
+      Buffer.from(head + "." + claims),
+      {
+        key: crypto.createPublicKey({
+          format: "jwk",
+          key: {
+            ...{ kty: "EC", crv: "P-256" },
+            x: serverKey.subarray(1, 33).toString("base64url"),
+            y: serverKey.subarray(33).toString("base64url"),
+          },
+        }),
+        dsaEncoding: "ieee-p1363",
+      },
+      b64(signature),
+    ),
+  );
+  await p.getByText("Gets notifications").waitFor();
   await p.keyboard.press("Escape");
   // One tap starts it, and AI suggests answers before anyone is asked.
   await phone.locator(".job", { hasText: "Acme" }).locator("input").check();
   await phone.getByText("Apply to 1 job", { exact: true }).click();
   await phone.getByText("Ready for you").waitFor();
   await shot(phone, "phone-ready");
+  await until(() => pushed.length === 3, "the notification");
+  const news = unseal(pushed.at(-1).body);
+  assert.equal(
+    JSON.parse(news).text,
+    "An application is ready to check. 2 questions need your answer",
+  );
+  // The computer says the same, for someone in another window.
+  assert.ok((await app.evaluate(() => shown)).includes(JSON.parse(news).text));
   await p.getByText("Send this to Acme?").waitFor();
   assert.equal(await p.locator("dialog [name=m1]").inputValue(), "Senior");
   const given = JSON.parse(logged().findLast((x) => x.answers).answers);
@@ -550,7 +702,34 @@ try {
   );
   const sends = () =>
     logged().filter((x) => /approved submitting/.test(x.chrome ?? ""));
-  await phone.getByText("Check and submit").click();
+  // The phone shows it, and a tap on it opens the check.
+  const cdp = await context.newCDPSession(phone);
+  const found = new Promise((done) =>
+    cdp.on("ServiceWorker.workerRegistrationUpdated", (v) => {
+      const [x] = v.registrations.filter((r) => !r.isDeleted);
+      if (x) done(x.registrationId);
+    }),
+  );
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.deliverPushMessage", {
+    ...{ origin: new URL(base).origin, registrationId: await found },
+    data: news,
+  });
+  const notices = () =>
+    phone.evaluate(async () =>
+      (await (await navigator.serviceWorker.ready).getNotifications()).map(
+        (x) => x.title + ": " + x.body,
+      ),
+    );
+  await until(async () => (await notices()).length, "it to show");
+  assert.deepEqual(await notices(), [
+    "RayJobPrep: An application is ready to check. 2 questions need your answer",
+  ]);
+  const [worker] = context.serviceWorkers();
+  await worker.evaluate(async () => {
+    const [notification] = await registration.getNotifications();
+    dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+  });
   const sheet = phone.locator("#sheet");
   await sheet.getByText("Send this to Acme?").waitFor();
   assert.match(
@@ -617,6 +796,70 @@ try {
   assert.match(JSON.stringify((await at("Acme")).log), /approved it on iPhone/);
   assert.equal(await p.locator("dialog[open]").count(), 0);
 
+  // Opened from a notification while the page was closed, with nothing to do.
+  await phone.goto(base + "?check");
+  await phone.getByText("Turn off notifications").waitFor();
+  assert.equal(new URL(phone.url()).search, "");
+  // A phone that no longer wants them is not asked again.
+  answer = 410;
+  await p.evaluate(() => api.phoneAlert("Anything"));
+  const receives = async () =>
+    (await p.evaluate(() => api.phones())).devices.some((x) => x.alerts);
+  await until(async () => !(await receives()), "the address to be dropped");
+  const before = pushed.length;
+  await p.evaluate(() => api.phoneAlert("Anything"));
+  // Nor can a phone name an address of its own choice.
+  assert.ok(
+    (
+      await four.ask("alerts", {
+        to: { endpoint: "https://evil.example/", keys: theirs },
+      })
+    ).error,
+  );
+  assert.equal(pushed.length, before);
+
+  // iPhones need the page on the Home Screen, which starts without a link.
+  const apple = async (standalone) => {
+    const context = await chrome.newContext({
+      ...{ viewport: { width: 390, height: 844 }, isMobile: true },
+      ...{
+        hasTouch: true,
+        permissions: ["clipboard-read", "clipboard-write", "notifications"],
+      },
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)",
+    });
+    await context.addInitScript((standalone) => {
+      Object.defineProperty(navigator, "standalone", { value: standalone });
+      if (!standalone) delete window.PushManager;
+    }, standalone);
+    return context.newPage();
+  };
+  const safari = await apple(false),
+    home = await apple(true);
+  await safari.goto(await pair());
+  await safari.getByText("Copy for Home Screen", { exact: true }).click();
+  await safari.getByText("Copied").waitFor();
+  await shot(safari, "iphone-copy");
+  const copied = await safari.evaluate(() => navigator.clipboard.readText());
+  await home.goto(base);
+  await home.locator("#code").fill("wrong");
+  await home.getByText("Continue").click();
+  await home.getByText("That is not a code").waitFor();
+  await shot(home, "iphone-paste");
+  await home.locator("#code").fill(copied);
+  await home.getByText("Continue").click();
+  await home.getByText("Connect", { exact: true }).click();
+  const number = await home.locator(".number").innerText();
+  await until(
+    () => p.evaluate((n) => api.phoneApprove(n), number),
+    "the computer to ask",
+  );
+  await home.getByText("Turn on notifications", { exact: true }).waitFor();
+  await home.reload();
+  await home.getByText("Turn on notifications", { exact: true }).waitFor();
+  await safari.context().close();
+  await home.context().close();
+
   // Sample data is never mixed with a real account.
   await click("nav:Overview");
   await click("backup");
@@ -628,7 +871,8 @@ try {
   // Removing a phone ends its access right away, and for good.
   await click("nav:Apply");
   await click("phone");
-  await p.locator(".setting", { hasText: "iPhone" }).locator("button").click();
+  const [mine] = (await p.evaluate(() => api.phones())).devices;
+  await click("phoneRemove:" + mine.id);
   await phone.getByText("This phone is not connected").waitFor();
   await shot(phone, "phone-removed");
   await phone.reload();
@@ -661,4 +905,5 @@ try {
   await app?.close().catch(() => {});
   await chrome?.close().catch(() => {});
   await relay.dispose();
+  service.close();
 }

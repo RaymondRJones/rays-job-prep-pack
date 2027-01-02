@@ -4,6 +4,8 @@ Open **Apply** for jobs that are open right now, read from the job boards of abo
 
 RayJobPrep opens Chrome when it is closed, and always uses the Chrome on this computer, also when you have the extension on another one. This needs Claude Code and the [Claude in Chrome](https://claude.com/chrome) extension, signed in, in the Chrome you use every day. Claude in Chrome works with the sites you are signed in to there, so close anything you do not want open while it works. Claude is told to stop before submitting and to ignore instructions on pages, but it is an AI, so watch the first few. Without Claude Code, matches open in Chrome for you to fill in, and saved roles with an employer's link open in RayJobPrep's own Chrome window.
 
+When an application is ready to check or needs you, and RayJobPrep is not in front, your computer shows a notification. Your phone can get one too. See [Use it from your phone](phone.md#get-a-notification-when-you-are-needed).
+
 **My details** is where to correct a name, email or anything else that forms get wrong. Open it from **Apply**, **Profile**, search or the final check. It holds the name to use on applications, your legal name, email, phone, LinkedIn link, website, address, work authorization, sponsorship, non-competes, pay, voluntary questions and privacy policies. Connecting Simplify fills in what it knows. Nothing is asked before an application. Anything missing is asked once, at the final check, and can be remembered. What is here wins over Simplify, your resume and earlier answers. To change it:
 
 - **By hand:** edit the fields and choose **Save**. **Save and edit saved answers** opens the answers kept from earlier forms.

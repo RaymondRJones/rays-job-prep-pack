@@ -3,6 +3,7 @@
 const fs = require("node:fs"),
   path = require("node:path");
 const { protect, decode, replace } = require("./storage.cjs");
+const { newKey, publicOf, subscription, push } = require("./push.cjs");
 
 const PAIRING = 10 * 60 * 1000,
   MAX_PHONES = 8,
@@ -10,14 +11,16 @@ const PAIRING = 10 * 60 * 1000,
   UNUSED = 60 * 24 * 60 * 60 * 1000;
 // Everything a phone may ask for. app/phone.js answers.
 const asks = [
-  ...["state", "find", "stop", "pick", "unpick", "applied"],
+  ...["state", "find", "stop", "pick", "unpick", "applied", "alerts"],
   // Only after "Apply from my phone" was turned on here.
   ...["apply", "review", "answer", "submit", "skip", "again", "resume"],
 ];
 const text = (v, max) =>
   typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
-function phones({ dir, relay, emit, awake }) {
+// "here" tells whether someone is looking at the app on this computer, and
+// "pushOnly" is the one place a test sends notifications to.
+function phones({ dir, relay, emit, awake, here, pushOnly }) {
   const file = path.join(dir, "phones.rjp");
   const crypt = import("./phone/link.mjs");
   const live = new Map();
@@ -52,8 +55,8 @@ function phones({ dir, relay, emit, awake }) {
           number: pairing.claim.number,
         },
       },
-      devices: kept.devices.map(({ id, name, seen }) => ({
-        ...{ id, name, seen },
+      devices: kept.devices.map(({ id, name, seen, alerts }) => ({
+        ...{ id, name, seen, alerts: !!alerts },
         connected: [...live.values()].some((x) => x.ok && x.device.id === id),
       })),
     };
@@ -157,6 +160,8 @@ function phones({ dir, relay, emit, awake }) {
       const { type, id } = message;
       if (!asks.includes(type) || !/^[\w-]{1,40}$/.test(id))
         throw Error("Not allowed.");
+      // Not awaited, since a slow service must not hold up what comes next.
+      if (type === "alerts") return void alerts(from, link.device, message);
       emit("phoneAsk", { ...message, from, device: link.device.id });
     });
   }
@@ -208,14 +213,52 @@ function phones({ dir, relay, emit, awake }) {
   function welcome(from, link) {
     link.device.seen = Date.now();
     link.ok = true;
+    // Kept, since phones that turned notifications on are tied to this key.
+    kept.push ??= newKey();
     store();
     // Lets the relay keep this connection when strangers crowd the room.
     post({ to: from, ok: true });
     // Two open pages for each phone are enough. Close the older ones.
     const same = [...live].filter(([, x]) => x.ok && x.device === link.device);
     for (const [old] of same.slice(0, -2)) refuse(old, "elsewhere");
-    send(from, { type: "welcome" });
+    send(from, {
+      type: "welcome",
+      push: publicOf(kept.push),
+      alerts: !!link.device.alerts,
+    });
     changed();
+  }
+  async function notify(device, to, text) {
+    const result = await push(to, text, kept.push, relay);
+    // Turned off in the phone's settings, or its browser was removed.
+    if (result === "gone" && device.alerts === to) {
+      delete device.alerts;
+      store();
+      changed();
+    }
+    return result === "sent";
+  }
+  // Turns notifications on with the phone's address for them, or off. The
+  // first one is sent right away, so the person sees that it works.
+  async function alerts(from, device, { id, to }) {
+    const address = to ? subscription(to, pushOnly) : null;
+    let error = "";
+    if (to && !address)
+      error = "This phone’s browser cannot get notifications from RayJobPrep.";
+    else if (
+      to &&
+      !(await notify(
+        device,
+        address,
+        "Notifications are on. You hear from RayJobPrep when an application needs you.",
+      ))
+    )
+      error = "Your computer could not send a notification. Try again.";
+    else if (address) device.alerts = address;
+    else delete device.alerts;
+    store();
+    changed();
+    send(from, { re: id, error, alerts: !!address && !error });
   }
   function send(from, message) {
     const link = live.get(from);
@@ -281,6 +324,12 @@ function phones({ dir, relay, emit, awake }) {
       }
       store();
       settle();
+    },
+    // Something needs the person. Not when they are at this computer anyway.
+    alert(text) {
+      if (typeof text !== "string" || here()) return;
+      for (const device of kept.devices)
+        if (device.alerts) notify(device, device.alerts, text.slice(0, 200));
     },
     // To one phone, or to all of them.
     send(from, message) {

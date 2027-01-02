@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld("api", {
       "phoneUnpair",
       "phoneRemove",
       "phoneSend",
+      "phoneAlert",
       "speech",
       "speechGet",
       "speechCancel",

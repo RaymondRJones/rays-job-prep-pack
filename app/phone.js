@@ -25,7 +25,7 @@ export function createPhone(ui) {
       ...{ month: "short", day: "numeric" },
       ...{ hour: "numeric", minute: "2-digit" },
     });
-    return `<section class="setting"><div><h3>${esc(x.name)}</h3><p>${x.connected ? "Connected now" : "Last used " + esc(seen)}</p></div>${btn("phoneRemove:" + x.id, "Remove", "", "danger")}</section>`;
+    return `<section class="setting"><div><h3>${esc(x.name)}</h3><p>${x.connected ? "Connected now" : "Last used " + esc(seen)}${x.alerts && allowed() ? " · Gets notifications" : ""}</p></div>${btn("phoneRemove:" + x.id, "Remove", "", "danger")}</section>`;
   }
   function body() {
     const { pairing, devices, online } = now;
@@ -38,7 +38,7 @@ export function createPhone(ui) {
         ? `<div class="pair">${qr(pairing.link)}<div><h3>Scan this with your phone’s camera</h3><p>It opens a page in your browser. You then confirm here that it is your phone. The code works once, for 10 minutes, while this window is open.</p><p role="status">${online ? "Waiting for your phone…" : "Connecting…"}</p>${btn("phoneCopy", "Copy link instead", "copy")}${btn("phoneCancel", "Cancel", "", "link")}</div></div>`
         : `<div class="quick">${btn("phoneAdd", devices.length ? "Add another phone" : "Add a phone", "smartphone", "primary")}</div>`) +
       (devices.length
-        ? `<section class="setting"><div><h3>Apply from my phone</h3><p>Your phone can start applications and shows every answer. This computer fills them in, and sends one only after you choose <b>Submit application</b> on the phone. Your phone then sees what is on the forms, such as your name, address and pay. Anyone who can unlock it could apply as you.</p></div><label class="check"><input type="checkbox" id="phone-apply" ${allowed() ? "checked" : ""}>On</label></section>`
+        ? `<section class="setting"><div><h3>Apply from my phone</h3><p>Your phone can start applications and shows every answer. This computer fills them in, and sends one only after you choose <b>Submit application</b> on the phone. Your phone then sees what is on the forms, such as your name, address and pay. Anyone who can unlock it could apply as you. Turn on notifications on the phone to hear when an application needs you.</p></div><label class="check"><input type="checkbox" id="phone-apply" ${allowed() ? "checked" : ""}>On</label></section>`
         : "") +
       devices.map(device).join("") +
       (devices.length && !online && !waiting
@@ -121,6 +121,8 @@ export function createPhone(ui) {
 
   return {
     changed,
+    // A phone that may not apply cannot do anything about it.
+    alert: (text) => allowed() && api.phoneAlert(text),
     button: () =>
       now.available ? btn("phone", "Use from your phone", "smartphone") : "",
     setting: (row) =>
