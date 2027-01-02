@@ -34,4 +34,6 @@ One room holds 24 connections, and the computer and phones it accepted always ha
 5. Every connection gets new AES-GCM keys from that key and a fresh ECDH exchange. Messages are numbered, so a repeated or reordered one ends the connection.
 6. The computer checks each request against a short list: see jobs, search, stop, save jobs for the computer, take one back, and mark one as applied. None of them submits an application. Only after the person turned on **Apply from my phone** at the computer, a phone can also start an application, see and answer its questions, and approve it. An approval names the form that was shown and has to include every answer, so it cannot count for another form or be used twice.
 
+Notifications do not pass through the relay. The computer sends them straight to the service of the phone's browser, encrypted for that phone ([RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)). It accepts only the addresses of Google, Apple and Mozilla. The key it signs them with is kept encrypted with the paired phones.
+
 The relay can see addresses, times and message sizes. **Whoever controls the relay also controls the phone page**, and a changed page could misuse a phone's access. Protect the Cloudflare account with two-factor sign-in, and deploy only code you have reviewed.

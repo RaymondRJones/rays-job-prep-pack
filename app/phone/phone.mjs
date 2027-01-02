@@ -2,6 +2,7 @@
 // to do things. Everything from the computer is placed as text, never markup.
 import {
   channel,
+  decode,
   deviceKey,
   encode,
   inOrder,
@@ -54,7 +55,9 @@ let saved = null,
   beat,
   working = false,
   // The application being checked here, as the computer sent it.
-  sheet = null;
+  sheet = null,
+  // A notification was tapped, so the check opens by itself.
+  eager = false;
 const picked = new Set(),
   asked = new Map();
 
@@ -81,6 +84,13 @@ function intro(title, ...lines) {
 }
 const welcome = () => {
   status("Not connected");
+  if (installed())
+    return intro(
+      "Connect your computer",
+      "On your computer, open RayJobPrep and choose Apply, then Use from your phone.",
+      "Scan the code with your phone’s camera. On the page that opens, choose Copy for Home Screen. Then come back here and paste.",
+      paste(),
+    );
   intro(
     "Connect your computer",
     "On your computer, open RayJobPrep and choose Apply, then Use from your phone.",
@@ -95,6 +105,117 @@ const phoneName = () =>
       : /Android/.test(navigator.userAgent)
         ? "Android phone"
         : "Phone";
+
+// Opened from the Home Screen, without the browser around it.
+const installed = () =>
+  navigator.standalone === true ||
+  matchMedia("(display-mode: standalone)").matches;
+// iPhones give notifications only to pages on the Home Screen, which keep
+// their own data. So a code has to be carried over there.
+const apple = () =>
+  "standalone" in navigator &&
+  (/iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
+function codeIn(text) {
+  const found = text.trim().match(/#([\w-]{43})\.([\w-]{43})$/);
+  return found && { room: found[1], text: found[2] };
+}
+function paste() {
+  const input = el("input", {
+    ...{ id: "code", autocomplete: "off", spellcheck: false },
+  });
+  const form = el(
+    "form",
+    {},
+    el("label", { htmlFor: "code", textContent: "Code you copied" }),
+    input,
+    el("button", { className: "primary", textContent: "Continue" }),
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    offered = codeIn(input.value);
+    if (!offered)
+      return message("That is not a code. Copy it again, then paste it here.");
+    message("");
+    offer();
+  };
+  return form;
+}
+
+// Notifications, for when this page is closed.
+const canAlert = () =>
+  "serviceWorker" in navigator &&
+  "PushManager" in window &&
+  "Notification" in window;
+async function alertsOff() {
+  const worker = await navigator.serviceWorker?.getRegistration();
+  await (await worker?.pushManager?.getSubscription())?.unsubscribe();
+}
+async function alertsOn() {
+  // First, while the tap still counts as a yes to being asked.
+  if ((await Notification.requestPermission()) !== "granted") return {};
+  try {
+    await navigator.serviceWorker.register("worker.js");
+    const { pushManager } = await navigator.serviceWorker.ready;
+    // An old one may belong to another computer.
+    await (await pushManager.getSubscription())?.unsubscribe();
+    const to = await pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: decode(line.push),
+    });
+    const r = await ask("alerts", { to: to.toJSON() });
+    if (r.alerts) line.alerts = true;
+    else await to.unsubscribe();
+    return r;
+  } catch {
+    return {
+      error:
+        "This phone could not turn on notifications. Check its connection and try again.",
+    };
+  }
+}
+// Offered until it is on. Older versions of the app cannot send any.
+function alerts(on) {
+  if (!on || !line.push || line.alerts) return "";
+  const box = (text, ...more) =>
+    el(
+      "section",
+      { className: "run" },
+      el("h2", { textContent: "Get a notification when you are needed" }),
+      el("p", { textContent: text }),
+      ...more,
+    );
+  if (canAlert())
+    return Notification.permission === "denied"
+      ? box(
+          "Notifications are blocked for this page. Allow them in your phone’s settings, then open this page again.",
+        )
+      : box(
+          "Your phone tells you when an application is ready to check or needs an answer, even when this page is closed.",
+          press("Turn on notifications", () => during(alertsOn), on, "primary"),
+        );
+  return apple() && !installed()
+    ? box(
+        "On an iPhone this works only from the Home Screen. On your computer, choose Use from your phone, then Add another phone. Scan that code and choose Copy for Home Screen.",
+      )
+    : "";
+}
+// The person is here now, so nothing has to call them any more.
+async function seen() {
+  if (document.visibilityState !== "visible") return;
+  const worker = await navigator.serviceWorker?.getRegistration();
+  for (const x of (await worker?.getNotifications?.()) ?? []) x.close();
+}
+function follow() {
+  if (!eager || state.sample) return;
+  eager = false;
+  if (state.run?.step === "review" && !sheet && !working) check(state.run);
+}
+navigator.serviceWorker?.addEventListener("message", ({ data }) => {
+  if (data !== "check") return;
+  eager = true;
+  // Otherwise it opens once the connection is back.
+  if (line?.ready) ask("state");
+});
 
 // Requests are never repeated by themselves. If the connection drops, the
 // person sees the computer's latest list and decides.
@@ -171,6 +292,8 @@ async function receive(ws, { online, data }) {
       code = null;
     }
     line.ready = true;
+    line.push = reply.push;
+    line.alerts = !!reply.alerts;
     wait = 1000;
     status("Connected", true);
     message("");
@@ -178,6 +301,8 @@ async function receive(ws, { online, data }) {
   } else if (reply.type === "state") {
     state = reply.state;
     draw();
+    seen().catch(() => {});
+    follow();
   } else if (asked.has(reply.re)) {
     asked.get(reply.re)(reply);
     asked.delete(reply.re);
@@ -417,6 +542,7 @@ function draw() {
     ...[
       problem && el("p", { className: "warn", textContent: problem }),
       ...(state.apply ? applying(on) : []),
+      state.apply && alerts(on),
       state.apply === false &&
         el("p", {
           textContent:
@@ -435,6 +561,8 @@ function draw() {
         : "",
     ].filter(Boolean),
   );
+  $("#mute").hidden = !(on && state.apply && line.alerts);
+  $("#mute").disabled = working;
   if (focused?.startsWith("job-")) document.getElementById(focused)?.focus();
   bar();
 }
@@ -713,6 +841,15 @@ const applied = (x) =>
     "Yes, I applied",
     () => during(() => ask("applied", { job: x.key })),
   );
+$("#mute").onclick = () =>
+  during(async () => {
+    const r = await ask("alerts", { to: null });
+    if (!r.error && !r.dropped) {
+      line.alerts = false;
+      await alertsOff().catch(() => {});
+    }
+    return r;
+  });
 $("#forget").onclick = () =>
   confirm(
     "Disconnect this phone?",
@@ -720,6 +857,7 @@ $("#forget").onclick = () =>
     "Disconnect",
     async () => {
       await forget();
+      await alertsOff().catch(() => {});
       unplug();
       saved = state = null;
       picked.clear();
@@ -737,12 +875,10 @@ document.addEventListener("visibilitychange", () => {
 });
 
 async function start() {
-  const found = location.hash.match(/^#([\w-]{43})\.([\w-]{43})$/);
-  if (found) {
-    offered = { room: found[1], text: found[2] };
-    // Keeps the code out of the history and out of shared links.
-    history.replaceState(null, "", "/");
-  }
+  offered = codeIn(location.hash);
+  eager = location.search === "?check";
+  // Keeps the code out of the history and out of shared links.
+  if (offered || eager) history.replaceState(null, "", "/");
   try {
     saved = (await load()) ?? null;
   } catch {
@@ -771,6 +907,19 @@ function offer() {
     intro("Connecting to your computer…");
     connect();
   };
+  const link = location.origin + "/#" + offered.room + "." + offered.text;
+  const copy = el("button", {
+    type: "button",
+    textContent: "Copy for Home Screen",
+  });
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = "Copied";
+    } catch {
+      message("This phone could not copy it. Connect here instead.");
+    }
+  };
   go.onclick = choose(() => (code = offered));
   stay.onclick = choose(() => {});
   intro(
@@ -780,6 +929,22 @@ function offer() {
       ".",
     saved ? "This replaces the computer this phone is connected to now." : "",
     el("div", { className: "buttons" }, stay, go),
+    ...(apple() && !installed()
+      ? [
+          el("h2", { textContent: "Want notifications on this iPhone?" }),
+          "They work only from the Home Screen. Do this within 10 minutes, and do not choose Connect here, because a code works once.",
+          el(
+            "ol",
+            {},
+            ...[
+              "Choose Copy for Home Screen below.",
+              "Choose Share in your browser, then Add to Home Screen.",
+              "Open RayJobPrep from your Home Screen and paste.",
+            ].map((textContent) => el("li", { textContent })),
+          ),
+          copy,
+        ]
+      : []),
   );
 }
 addEventListener("hashchange", () => location.reload());

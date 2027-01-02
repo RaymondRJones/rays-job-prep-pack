@@ -22,4 +22,6 @@ Opening a job link shares the URL with your browser. Applying sends your approve
 
 When a form still has open questions, RayJobPrep sends them to your AI agent for suggestions, with the job, your resume, details, saved answers and the stories you allowed. Personal questions, such as gender and ethnicity, and agreements are left out. With **Apply from my phone** on, your phone gets what is on the form you check. See [Use it from your phone](phone.md).
 
+**Notifications on your phone** are off until you turn them on there. Your computer then sends them through the service of your phone's browser, run by Google, Apple or Mozilla. They are encrypted for your phone, so that service sees when one is sent and your computer's IP address, but not what it says. They never name a company or contain an answer.
+
 What you sent with an application, including personal answers, is encrypted with the workspace and included in backups. Screenshots of it are encrypted in the `screenshots` folder beside the workspace and are not in backups. Those of a deleted role are removed at a later start, when no recovery copy has the role. Claude sees the page while it fills it in. The saved record is not sent to an AI agent. Usage counts stay on this computer and are not in backups.

@@ -488,6 +488,11 @@ else
       relay: automated
         ? process.env.RAY_PHONE_RELAY
         : (!app.isPackaged && process.env.RAY_PHONE_RELAY) || phoneRelay,
+      // Nor a real notification service.
+      pushOnly: automated && (process.env.RAY_TEST_PUSH ?? "none"),
+      // The app can stay in front long after the person has left.
+      here: () =>
+        !automated && win.isFocused() && powerMonitor.getSystemIdleTime() < 60,
       emit: (name, value) => {
         if (!win.isDestroyed()) win.webContents.send(name, value);
       },
@@ -508,6 +513,7 @@ else
     );
     ipcMain.handle("phoneUnpair", phone.unpair);
     ipcMain.handle("phoneRemove", (_, id) => phone.remove(id));
+    ipcMain.handle("phoneAlert", (_, text) => phone.alert(text));
     ipcMain.handle("phoneSend", (_, to, message) => phone.send(to, message));
     win.loadFile(path.join(__dirname, "index.html"));
   });

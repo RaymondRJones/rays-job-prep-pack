@@ -10,6 +10,8 @@
     <meta name="robots" content="noindex" />
     <title>RayJobPrep</title>
     <link rel="icon" href="icon.svg" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="manifest" href="app.webmanifest" />
     <link rel="stylesheet" href="phone.css" />
   </head>
   <body>
@@ -38,6 +40,9 @@
         </form>
         <div id="busy" role="status" hidden></div>
         <div id="lists"></div>
+        <button type="button" id="mute" class="quiet" hidden>
+          Turn off notifications
+        </button>
         <button type="button" id="forget" class="quiet">
           Disconnect this phone
         </button>
