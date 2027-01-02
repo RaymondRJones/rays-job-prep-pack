@@ -509,7 +509,18 @@ else
     ipcMain.handle("phoneUnpair", phone.unpair);
     ipcMain.handle("phoneRemove", (_, id) => phone.remove(id));
     ipcMain.handle("phoneSend", (_, to, message) => phone.send(to, message));
-    win.loadFile(path.join(__dirname, "index.html"));
+    // A Mac can wait for a keychain answer before this. Electron's network process
+    // gives up meanwhile and restarts, which can lose the page and leave the
+    // window black. So ask again until the page arrives.
+    let again;
+    const open = (wait) => {
+      if (win.isDestroyed()) return;
+      again = setTimeout(open, wait, wait * 2);
+      // Asking again ends the first try with an error.
+      win.loadFile(path.join(__dirname, "index.html")).catch(() => {});
+    };
+    win.webContents.once("did-navigate", () => clearTimeout(again));
+    open(3000);
   });
 app.on("window-all-closed", () => app.quit());
 // Quitting from the menu skips window-all-closed, so stop running agents here.
