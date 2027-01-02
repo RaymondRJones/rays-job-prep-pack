@@ -43,8 +43,12 @@
         </button>
       </div>
     </main>
-    <footer hidden><button type="button" class="primary"></button></footer>
-    <dialog aria-labelledby="title"></dialog>
+    <footer hidden>
+      <button type="button" id="save" class="primary"></button>
+      <button type="button" id="apply" class="primary"></button>
+    </footer>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+    <dialog id="question" aria-labelledby="title"></dialog>
     <script type="module" src="phone.mjs"></script>
   </body>
 </html>

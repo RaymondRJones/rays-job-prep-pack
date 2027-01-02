@@ -52,7 +52,9 @@ let saved = null,
   wait = 1000,
   retry,
   beat,
-  working = false;
+  working = false,
+  // The application being checked here, as the computer sent it.
+  sheet = null;
 const picked = new Set(),
   asked = new Map();
 
@@ -288,17 +290,82 @@ const list = (title, rows, note = "") =>
 function bar() {
   const count = picked.size;
   $("footer").hidden = !count || $("#app").hidden;
-  const button = $("footer button");
-  button.textContent = "Save " + plural(count, "job") + " for my computer";
-  button.disabled = working || !line?.ready;
+  const save = $("#save"),
+    apply = $("#apply"),
+    off = working || !line?.ready;
+  save.textContent = "Save " + plural(count, "job") + " for my computer";
+  save.className = state?.apply ? "" : "primary";
+  save.disabled = off;
+  apply.hidden = !state?.apply;
+  apply.textContent =
+    count > 5 ? "Choose up to 5 to apply" : "Apply to " + plural(count, "job");
+  apply.disabled = off || count > 5;
+}
+function press(text, run, on = true, className = "") {
+  const b = el("button", { type: "button", textContent: text, className });
+  b.disabled = !on || working;
+  b.onclick = run;
+  return b;
+}
+// The application the computer works on now, and what it needs.
+function applying(on) {
+  const { run, paused, last } = state;
+  if (!run)
+    return [
+      last && el("p", { className: "run", role: "status", textContent: last }),
+      paused &&
+        el(
+          "section",
+          { className: "run" },
+          el("h2", {
+            textContent: plural(paused.count, "application") + " waiting",
+          }),
+          el("p", { textContent: paused.why }),
+          press("Continue", () => during(() => ask("resume")), on, "primary"),
+        ),
+    ];
+  const busy = ["find", "fill", "send"].includes(run.step);
+  const help = {
+    stuck: "This one needs you at the computer. You can leave it and go on.",
+    lost: "You can open this one on your computer later.",
+    chrome: "Chrome on your computer has to be open and signed in to Claude.",
+    unsure: "Look for a confirmation email, or check the tab in Chrome.",
+  }[run.step];
+  return [
+    el(
+      "section",
+      { className: "run" },
+      el("h2", {
+        textContent: run.step === "review" ? "Ready for you" : "Applying now",
+      }),
+      card(run, run.text, help),
+      el(
+        "div",
+        { className: "buttons" },
+        run.step === "review"
+          ? press("Check and submit", () => check(run), on, "primary")
+          : "",
+        run.step === "chrome"
+          ? press(
+              "Try again",
+              () => during(() => ask("again", { run: run.id })),
+              on,
+            )
+          : "",
+        run.step === "send"
+          ? ""
+          : press(busy ? "Stop" : "Leave this one", () => leave(run), on),
+      ),
+      run.more
+        ? el("small", {
+            textContent: plural(run.more, "more job") + " after this.",
+          })
+        : "",
+    ),
+  ];
 }
 function waiting(x, on) {
-  const button = (text, run) => {
-    const b = el("button", { type: "button", textContent: text });
-    b.disabled = !on || working;
-    b.onclick = run;
-    return b;
-  };
+  const button = (text, run) => press(text, run, on);
   return el(
     "div",
     { className: "job wide" },
@@ -307,6 +374,9 @@ function waiting(x, on) {
     el(
       "div",
       { className: "buttons" },
+      state.apply && !x.opened && x.url
+        ? press("Apply", () => apply([x.key]), on, "primary")
+        : "",
       button("I applied", () => applied(x)),
       button("Remove", () => during(() => ask("unpick", { job: x.key }))),
     ),
@@ -322,6 +392,8 @@ function draw() {
     );
   $("#intro").hidden = true;
   $("#app").hidden = false;
+  // It was sent or changed on the computer, so these answers are old.
+  if (sheet && state.run?.look !== sheet.look) $("#sheet").close();
   for (const key of picked)
     if (!state.jobs.some((x) => x.key === key)) picked.delete(key);
   for (const button of document.querySelectorAll("#search button"))
@@ -344,10 +416,18 @@ function draw() {
   $("#lists").replaceChildren(
     ...[
       problem && el("p", { className: "warn", textContent: problem }),
+      ...(state.apply ? applying(on) : []),
+      state.apply === false &&
+        el("p", {
+          textContent:
+            "Want to apply from here? On your computer, choose Use from your phone and turn on Apply from my phone.",
+        }),
       list(
         "Waiting on your computer",
         state.picks.map((x) => waiting(x, on)),
-        "Open Apply there to fill in the forms with Simplify. Or open a posting and apply right here.",
+        state.apply
+          ? "Your computer fills in the form. Nothing is sent before you check it."
+          : "Open Apply there to fill in the forms with Simplify. Or open a posting and apply right here.",
       ),
       list("Jobs for you", state.jobs.map(pick)),
       !state.jobs.length && connected && !state.busy
@@ -382,7 +462,16 @@ $("#search").onsubmit = (e) => {
   else $("#request").focus();
 };
 $("#recommended").onclick = () => search("");
-$("footer button").onclick = async () => {
+async function apply(keys) {
+  const r = await during(() => ask("apply", { keys }));
+  if (!r.started) return;
+  picked.clear();
+  draw();
+  message("");
+  scrollTo({ top: 0 });
+}
+$("#apply").onclick = () => apply([...picked]);
+$("#save").onclick = async () => {
   const r = await during(() => ask("pick", { keys: [...picked] }));
   if (!r.picked) return;
   picked.clear();
@@ -391,7 +480,7 @@ $("footer button").onclick = async () => {
 };
 // A question with Cancel and one other choice.
 function confirm(title, text, yes, run) {
-  const dialog = $("dialog");
+  const dialog = $("#question");
   const cancel = el("button", { type: "button", textContent: "Cancel" });
   cancel.onclick = () => dialog.close();
   const form = el(
@@ -414,6 +503,209 @@ function confirm(title, text, yes, run) {
   dialog.replaceChildren(form);
   dialog.showModal();
 }
+const leave = (run) =>
+  confirm(
+    "Stop applying to " + run.company + "?",
+    run.step === "unsure"
+      ? "Your computer asks later whether it was sent."
+      : "Nothing is sent. The job stays in your list.",
+    "Yes, leave it",
+    () => during(() => ask("skip", { run: run.id })),
+  );
+
+// The final check: every answer, what is missing, and one button that sends.
+async function check(run) {
+  const r = await during(() => ask("review", { look: run.look }));
+  if (r.sheet) show(r.sheet);
+}
+function show(next, note = "") {
+  const dialog = $("#sheet");
+  sheet = next;
+  const field = (x) => {
+    const id = "answer-" + x.name;
+    if (x.agree) {
+      const yes = x.options[0] ?? "I agree";
+      return el(
+        "label",
+        { className: "tick" },
+        el("input", {
+          ...{ type: "checkbox", name: x.name, value: yes },
+          ...{ required: x.required, checked: x.value === yes },
+        }),
+        el("span", { textContent: x.question }),
+      );
+    }
+    const input = x.options?.length
+      ? el(
+          "select",
+          {},
+          ...["", ...x.options].map((o) =>
+            el("option", { value: o, textContent: o || "Choose" }),
+          ),
+        )
+      : el(x.long ? "textarea" : "input");
+    Object.assign(input, { id, name: x.name, required: !!x.required });
+    input.value = x.value;
+    return el(
+      "div",
+      { className: "field" },
+      el("label", {
+        htmlFor: id,
+        textContent: x.question + (x.required ? "" : " (optional)"),
+      }),
+      input,
+      x.why ? el("small", { textContent: x.why }) : "",
+    );
+  };
+  const part = (title, text, ...rows) =>
+    rows.length
+      ? el(
+          "section",
+          {},
+          el("h2", { textContent: title }),
+          text && el("p", { textContent: text }),
+          ...rows,
+        )
+      : "";
+  const status = el("p", { role: "status", textContent: note, hidden: !note });
+  const values = () => {
+    const v = { keep: !!form.elements.keep?.checked };
+    for (const x of form.elements)
+      if (/^(notes|[mf]\d+)$/.test(x.name))
+        v[x.name] = x.type === "checkbox" && !x.checked ? "" : x.value;
+    return v;
+  };
+  // Keeps what was typed when something goes wrong.
+  async function send(type, text) {
+    form.inert = true;
+    status.hidden = false;
+    status.textContent = text;
+    const r = await ask(type, { look: next.look, values: values() });
+    form.inert = false;
+    if (sheet !== next) {
+      if (r.error) message(r.error);
+      return null;
+    }
+    if (!r.error && !r.dropped) return r;
+    status.textContent = r.dropped
+      ? "The connection dropped. If this stays open once you are connected, it was not sent."
+      : r.error;
+    status.scrollIntoView({ block: "center" });
+    return null;
+  }
+  const later = press("Not yet", () => dialog.close());
+  const help = press("Suggest answers", async () => {
+    const r = await send("answer", next.provider + " is answering…");
+    if (r?.sheet) show(r.sheet, "Check each answer. Guesses are marked.");
+  });
+  // Not a submit button, so the keyboard's Go key cannot send it.
+  const submit = press(
+    "Submit application",
+    async () => {
+      if (!form.reportValidity()) return;
+      if (await send("submit", "Sending…")) dialog.close();
+    },
+    true,
+    "primary",
+  );
+  const form = el(
+    "form",
+    {},
+    el("h2", {
+      id: "sheet-title",
+      textContent: "Send this to " + next.company + "?",
+    }),
+    el("p", {
+      textContent:
+        next.name +
+        ". The form is filled in on your computer. Nothing has been sent.",
+    }),
+    next.limits.length
+      ? el("p", {
+          className: "warn",
+          textContent: "This job says: " + next.limits.join(" · "),
+        })
+      : "",
+    next.note ? el("p", { className: "warn", textContent: next.note }) : "",
+    part(
+      "Needs your answer",
+      next.ai
+        ? "AI suggested what it could. Edit anything, and check the guesses."
+        : "",
+      ...next.missing.map(field),
+      ...(next.missing.length
+        ? [
+            el(
+              "label",
+              { className: "tick" },
+              el("input", { type: "checkbox", name: "keep", checked: true }),
+              el("span", { textContent: "Remember these for next time" }),
+            ),
+          ]
+        : []),
+    ),
+    next.ai
+      ? part(
+          "Still empty?",
+          "Tell AI what it cannot know, and it fills in the rest.",
+          field({
+            ...{ name: "notes", question: "Notes for AI", value: next.notes },
+            long: true,
+          }),
+          help,
+        )
+      : "",
+    part(
+      "Written for you",
+      "Check that every word is true.",
+      ...next.drafts.map((x) => field({ ...x, long: true, required: false })),
+    ),
+    part(
+      "Agreed for you",
+      "",
+      ...(next.agreed.length
+        ? [
+            el(
+              "ul",
+              {},
+              ...next.agreed.map((x) => el("li", { textContent: x })),
+            ),
+          ]
+        : []),
+    ),
+    part(
+      "All other answers",
+      "",
+      ...(next.answers.length
+        ? [
+            el(
+              "dl",
+              {},
+              ...next.answers.map((x) =>
+                el(
+                  "div",
+                  {},
+                  el("dt", { textContent: x.question }),
+                  el("dd", { textContent: x.value || "Empty" }),
+                  el("small", { textContent: x.source }),
+                ),
+              ),
+            ),
+          ]
+        : []),
+    ),
+    status,
+    el("div", { className: "buttons" }, later, submit),
+  );
+  form.onsubmit = (e) => e.preventDefault();
+  dialog.replaceChildren(form);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+$("#sheet").onclose = () => {
+  sheet = null;
+  $("#sheet").replaceChildren();
+};
 const applied = (x) =>
   confirm(
     "Did you apply to " + x.company + "?",

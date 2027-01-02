@@ -1,4 +1,4 @@
-// A phone finding and picking jobs through the real relay, which runs here in
+// A phone finding, picking and applying to jobs through the real relay, which runs here in
 // Cloudflare's own local runtime. Simplify is a stand-in, as in
 // simplify.test.mjs. Nothing leaves this computer.
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
@@ -43,6 +43,14 @@ fs.writeFileSync(
 const say=(v)=>console.log(typeof v==="string"?v:JSON.stringify(v));
 if(a==="auth status")say({loggedIn:true});
 else if(a==="mcp get simplify")say("Status: Connected\\nURL: https://mcp.simplify.jobs/mcp");
+else if(a.includes("--chrome")){
+// Fills in and sends, like the one in simplify.test.mjs.
+process.stdin.setEncoding("utf8").on("data",(d)=>{for(const line of d.trim().split("\\n")){const input=JSON.parse(line).message.content;
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({chrome:input})+"\\n");
+say({type:"result",is_error:false,result:JSON.stringify(/approved submitting/.test(input)?{submitted:true,confirmation:"Thank you"}:w.form)})}})}
+else if(a.startsWith("-p")&&!fs.existsSync("simplify.json")){const input=fs.readFileSync(0,"utf8");
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({answers:input})+"\\n");
+say({type:"result",is_error:false,result:JSON.stringify({answers:JSON.parse(input).questions.map((x)=>({id:x.id,...w.answers[x.question]}))})})}
 else{const input=fs.readFileSync(0,"utf8");fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({input,tools:process.argv[process.argv.indexOf("--allowedTools")+1]})+"\\n");
 const use=(name,out,input={})=>{say({type:"assistant",message:{content:[{type:"tool_use",id:name,name:"mcp__simplify__"+name,input}]}});
 say({type:"user",message:{content:[{type:"tool_result",tool_use_id:name,content:[{type:"text",text:out}]}]}})};
@@ -62,8 +70,9 @@ const logged = () =>
   fs.existsSync(log)
     ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
     : [];
-const calls = () => logged().map((x) => x.input);
-const tools = () => logged().map((x) => x.tools);
+const searches = () => logged().filter((x) => x.input);
+const calls = () => searches().map((x) => x.input);
+const tools = () => searches().map((x) => x.tools);
 
 const relay = new Miniflare(
   convertV4MiniflareOptions({
@@ -101,6 +110,15 @@ const launch = async (address) => {
     if (["error", "warning"].includes(m.type())) errors.push(m.text());
   });
   await p.waitForSelector("nav .active");
+  // What this computer has installed must not change the result.
+  await app.evaluate(() => {
+    const { ipcMain } = process
+      .getBuiltinModule("node:module")
+      .createRequire(process.cwd() + "/")("electron");
+    const ready = { claude: true, chrome: true, helper: true, simplify: true };
+    ipcMain.removeHandler("assistReady");
+    ipcMain.handle("assistReady", () => ready);
+  });
 };
 const click = (s) => p.locator(`[data-do="${s}"]`).first().click();
 const jobs = () =>
@@ -473,6 +491,131 @@ try {
     ),
     0,
   );
+
+  // Applying from a phone is off until someone turns it on at the computer.
+  const ask = (question, more) => ({
+    ...{ question, options: [], required: true, long: false, ...more },
+  });
+  set({
+    form: {
+      status: "ready",
+      fields: [
+        { question: "First name", value: "Ray <b>", source: "Resume" },
+        { question: "Proudest work?", value: "I moved it.", source: "Draft" },
+      ],
+      missing: [
+        ask("Clearance?", { options: ["Yes", "No"] }),
+        ask("Level?", { options: ["Senior", "Staff"] }),
+        ask("Best result?", { long: true }),
+        ask("I accept the policy", { about: "privacy", options: ["I accept"] }),
+        ask("Gender", { required: false }),
+      ],
+      agreed: ["Interview rules"],
+    },
+    answers: {
+      "Clearance?": { answer: "", basis: "Do you hold one?" },
+      "Level?": { answer: "Senior", basis: "Current title", guess: true },
+      "Best result?": { answer: "Cut it by [how much?]", basis: "Resume" },
+    },
+  });
+  const four = await join(base, await pair());
+  // The list follows the answer, so the second one has the newest.
+  const newest = async () => {
+    await four.ask("state");
+    await four.ask("state");
+  };
+  await newest();
+  const acme = four.state.jobs.find((x) => x.company === "Acme").key;
+  assert.equal(four.state.apply, false);
+  assert.equal(four.state.run, undefined);
+  assert.match((await four.ask("apply", { keys: [acme] })).error, /Turn on/);
+  await phone.getByText("turn on Apply from my phone").waitFor();
+  assert.ok(!logged().some((x) => x.chrome));
+  await click("nav:Apply");
+  await click("phone");
+  await p.locator("#phone-apply").check();
+  await shot(p, "apply-setting");
+  await p.keyboard.press("Escape");
+  // One tap starts it, and AI suggests answers before anyone is asked.
+  await phone.locator(".job", { hasText: "Acme" }).locator("input").check();
+  await phone.getByText("Apply to 1 job", { exact: true }).click();
+  await phone.getByText("Ready for you").waitFor();
+  await shot(phone, "phone-ready");
+  await p.getByText("Send this to Acme?").waitFor();
+  assert.equal(await p.locator("dialog [name=m1]").inputValue(), "Senior");
+  const given = JSON.parse(logged().findLast((x) => x.answers).answers);
+  assert.deepEqual(
+    given.questions.map((x) => x.question),
+    ["Clearance?", "Level?", "Best result?"],
+  );
+  const sends = () =>
+    logged().filter((x) => /approved submitting/.test(x.chrome ?? ""));
+  await phone.getByText("Check and submit").click();
+  const sheet = phone.locator("#sheet");
+  await sheet.getByText("Send this to Acme?").waitFor();
+  assert.match(
+    await sheet.innerText(),
+    /Ray <b>[^]*Interview rules|Interview rules[^]*Ray <b>/,
+  );
+  assert.equal(await sheet.locator("[name=m1]").inputValue(), "Senior");
+  assert.match(await sheet.innerText(), /A guess, so check it/);
+  await shot(phone, "phone-check");
+  assert.equal(
+    await phone.evaluate(
+      () => document.querySelector("#sheet").scrollWidth - innerWidth,
+    ),
+    0,
+  );
+  // Required answers, and gaps the AI left, hold it back.
+  const submit = sheet.getByText("Submit application");
+  await submit.click();
+  await sheet.locator("[name=m3]").check();
+  await sheet.locator("[name=m0]").selectOption("No");
+  await submit.click();
+  await sheet.getByText("in [brackets] before sending").waitFor();
+  // Notes fill in what is empty and leave the rest as it was typed.
+  set({
+    answers: { "Best result?": { answer: "Cut it by 40%", basis: "Notes" } },
+  });
+  await sheet.locator("[name=m2]").fill("");
+  await sheet.locator("[name=f1]").fill("I moved 14 services.");
+  await sheet.locator("[name=notes]").fill("It was 40%");
+  await sheet.getByText("Suggest answers").click();
+  await sheet.getByText("Guesses are marked.").waitFor();
+  assert.equal(await sheet.locator("[name=m2]").inputValue(), "Cut it by 40%");
+  assert.equal(await sheet.locator("[name=m0]").inputValue(), "No");
+  assert.equal(
+    await sheet.locator("[name=f1]").inputValue(),
+    "I moved 14 services.",
+  );
+  // An approval counts only for the form as it was shown, and complete.
+  await newest();
+  const { look } = four.state.run;
+  assert.ok((await four.ask("submit", { look: "old", values: {} })).error);
+  assert.ok((await four.ask("submit", { look, values: {} })).error);
+  assert.ok((await four.ask("apply", { keys: ["nope"] })).error);
+  assert.equal(sends().length, 0);
+  assert.equal((await at("Acme")).status, "Saved");
+  await phone.reload();
+  await phone.getByText("Check and submit").click();
+  // Everything typed is still there after the page was closed.
+  assert.equal(await sheet.locator("[name=m2]").inputValue(), "Cut it by 40%");
+  assert.ok(await sheet.locator("[name=m3]").isChecked());
+  await sheet.locator("[name=m1]").selectOption("Staff");
+  await submit.click();
+  await phone.getByText("Applied to Acme.").waitFor();
+  await shot(phone, "phone-sent");
+  // Sent once, with what the phone showed, and a second yes does nothing.
+  assert.ok((await four.ask("submit", { look, values: {} })).error);
+  assert.equal(sends().length, 1);
+  for (const words of ["Staff", "Cut it by 40%", "I moved 14 services."])
+    assert.ok(sends()[0].chrome.includes(words), words);
+  await until(
+    async () => (await at("Acme")).status === "Applied",
+    "the record",
+  );
+  assert.match(JSON.stringify((await at("Acme")).log), /approved it on iPhone/);
+  assert.equal(await p.locator("dialog[open]").count(), 0);
 
   // Sample data is never mixed with a real account.
   await click("nav:Overview");

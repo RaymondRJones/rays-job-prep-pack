@@ -28,7 +28,10 @@ process.stdin.once("data",()=>{tool("1","list_connected_browsers",{},JSON.string
 tool("2","select_browser",{deviceId:"here"},"Selected");
 const ask=(question,more)=>({question,options:[],required:false,long:false,...more});
 say({type:"result",is_error:false,result:JSON.stringify({status:"ready",fields:[],agreed:[],missing:[ask("Working hours?"),ask("Best result?",{long:true}),ask("On call?",{options:["Yes","No"]})]})})})}
-else if(a.startsWith("-p")){fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(fs.readFileSync(0,"utf8"))+"\\n");
+else if(a.startsWith("-p")){const input=fs.readFileSync(0,"utf8");
+// Has no suggestions for the questions on a form.
+if(input.includes('"questions":')){say({type:"result",is_error:false,result:'{"answers":[]}'});process.exit()}
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(input)+"\\n");
 const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(go)}))return;clearInterval(timer);fs.rmSync(${JSON.stringify(go)});
 say({type:"result",is_error:false,result:"**Question.** Why \`Go\`?\\n\\n- Be *brief*"})},50)}`,
 );
