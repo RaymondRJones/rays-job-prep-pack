@@ -1,5 +1,5 @@
-// Applying in everyday Chrome: standing answers that are asked once, progress,
-// and the review of every answer before anything is sent. assist.cjs does the work.
+// Applying in everyday Chrome: progress, questions that are asked once, and
+// the review of every answer before anything is sent. assist.cjs does the work.
 import { day, standing, resumeFor } from "./data.js";
 import { followUp, logged, onSimplify, update } from "./records.js";
 import { gallery, keepSent } from "./sent.js";
@@ -53,28 +53,6 @@ export function createAssist(ui) {
   const count = (r) => ui.count("Filling in applications", "Claude Code", r);
   const record = () => run?.store.jobs.find((x) => x.id === run.job);
 
-  function setup() {
-    const data = ui.data(),
-      now = data.standing ?? {};
-    modal(
-      "My details",
-      `<p>${ui.lock()}</p><p>Used to fill in applications. Connecting Simplify fills in most of it. You are asked once about anything empty, when a form needs it.</p>${standing
-        .map(({ key, label, options }) =>
-          options
-            ? `<label>${label}<select name="${key}">${["", ...options].map((x) => `<option value="${esc(x)}" ${x === (now[key] ?? "") ? "selected" : ""}>${x || "Ask me when it comes up"}</option>`).join("")}</select></label>`
-            : `<label>${label}<input name="${key}" maxlength="500" value="${esc(now[key])}"></label>`,
-        )
-        .join("")}`,
-      (v) => {
-        data.standing = Object.fromEntries(
-          standing.map(({ key }) => [key, (v[key] ?? "").trim()]),
-        );
-        ui.save();
-        ui.close();
-        toast("Details saved");
-      },
-    );
-  }
   function needs(have, ids) {
     const row = (ok, name, text, url) =>
       `<li class="${ok ? "ok" : ""}">${icon(ok ? "check" : "puzzle", 18)}<span><b>${name}</b><br>${text}</span>${ok ? "" : btn("assist-get:" + url, "Add to Chrome", "external-link")}</li>`;
@@ -117,7 +95,12 @@ export function createAssist(ui) {
       },
       standingAnswers: standing
         .filter(({ key }) => answers[key])
-        .map(({ key, label }) => ({ question: label, answer: answers[key] })),
+        .map(({ key, label }) => ({ question: label, answer: answers[key] }))
+        .concat(
+          data.linkedin
+            ? { question: "LinkedIn link", answer: data.linkedin }
+            : [],
+        ),
       savedAnswers: (data.answers ?? [])
         .filter(
           (a) =>
@@ -271,7 +254,7 @@ export function createAssist(ui) {
         (agreed.length
           ? `<h3>Agreed for you</h3><ul class="names">${agreed.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
           : "") +
-        `<details ${missing.length ? "" : "open"}><summary>All answers (${fields.length})</summary><dl class="facts sent-answers">${fields.map((x) => `<div><dt>${esc(x.question)}</dt><dd>${esc(x.value) || "Empty"}<small>${esc(x.source)}</small></dd></div>`).join("")}</dl></details>`,
+        `<details ${missing.length ? "" : "open"}><summary>All answers (${fields.length})</summary><p>Is a name or contact detail wrong? ${btn("assist-setup", "Change my details", "", "link")}</p><dl class="facts sent-answers">${fields.map((x) => `<div><dt>${esc(x.question)}</dt><dd>${esc(x.value) || "Empty"}<small>${esc(x.source)}</small></dd></div>`).join("")}</dl></details>`,
       (v) => {
         if (run !== mine) return ui.close();
         const answers = [
@@ -490,7 +473,6 @@ export function createAssist(ui) {
     if (el && el.textContent !== now.text) el.textContent = now.text;
   });
   const actions = {
-    "assist-setup": () => setup(),
     async "assist-get"(name) {
       const url = {
         claude: "https://claude.com/chrome",
@@ -558,9 +540,15 @@ export function createAssist(ui) {
       done();
     },
   };
+  // Starts the form over, while it waits to be checked and nothing was sent.
+  const again = () =>
+    run?.step === "review" && !record()?.opened
+      ? () => run?.step === "review" && actions["assist-again"]()
+      : null;
   return {
     actions,
     active,
+    again,
     begin,
     card,
     waiting: () => (run ? [] : waiting()),

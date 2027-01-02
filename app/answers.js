@@ -8,7 +8,7 @@ const norm = (text) =>
     .trim();
 const contact =
   /\b(first|last|full|legal|preferred|middle)\b.*\bname\b|^name$|e-?mail|phone|mobile|address|zip|postal|birth/i;
-const personal =
+export const personal =
   /gender|\bsex\b|race|ethnic|hispanic|latin|disab|veteran|lgbt|sexual|transgender|pronoun|religio|criminal|convict/i;
 const consent =
   /\b(i (agree|consent|acknowledge|certify|confirm|understand)|terms|privacy)\b/i;

@@ -145,7 +145,11 @@ export const ways = [
 // Questions most applications ask. An empty answer means ask each time.
 const accept = ["Always accept", "Ask me"];
 export const standing = [
+  { key: "preferredName", label: "Name to use on applications" },
   { key: "legalName", label: "Full legal name, as on your ID" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone" },
+  { key: "website", label: "Website, portfolio or GitHub" },
   { key: "address", label: "Home address with ZIP code" },
   {
     key: "authorized",
