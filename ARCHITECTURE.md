@@ -30,7 +30,7 @@ Everything else in `app` runs in the page.
 | `list.js`, `filters.js`, `product.js`, `editor.js`, `changes.js` | Applications and Outreach                                                                                       |
 | `outreach.js`, `submitted.js`                                    | Messages to contacts, and recording a submitted application                                                     |
 | `sent.js`                                                        | What was sent with an application                                                                               |
-| `phone.js`                                                       | Adding phones, and answering them with what `hub.js` allows                                                     |
+| `phone.js`                                                       | Adding phones, and answering them with what `hub.js` and, once turned on, `assist.js` allow                     |
 | `usage.js`                                                       | What RayJobPrep used, by tool, and what is left of a plan                                                       |
 | `hub.js`, `assist.js`, `apply.js`, `answers.js`, `looks.js`      | The Apply page, whether a job is still open and the review before sending, filling in a form, and saved answers |
 | `details.js`                                                     | My details, by hand, from the resume or by asking the AI agent                                                  |

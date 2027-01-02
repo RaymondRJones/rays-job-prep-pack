@@ -175,6 +175,7 @@ const applying = createApply({
   count: usage.count,
 });
 const assist = createAssist({
+  changed: () => phone.changed(),
   lock,
   problem,
   manual: (ids) => hub.manual(ids),
@@ -258,6 +259,8 @@ const phone = createPhone({
   problem,
   notify,
   render,
+  save,
+  prefs: () => state.prefs,
   hub: hub.phone,
   page: () => page,
 });

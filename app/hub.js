@@ -504,7 +504,8 @@ export function createHub(ui) {
   const find = (key) => ready().find((x) => x.key === key);
 
   // What a phone can see and do: find jobs, pick some for this computer, and
-  // say which ones were applied to. It never gets notes, contacts or resumes.
+  // say which ones were applied to. Once allowed, it can also apply, through
+  // assist.remote. It never gets notes, contacts or resumes.
   const short = (v) => String(v ?? "").slice(0, 200);
   const card = (x) => ({
     key: x.key,
@@ -521,18 +522,21 @@ export function createHub(ui) {
   const waiting = () =>
     picks().flatMap((p) => {
       const job = ui.data().jobs.find((x) => x.id === p.id);
-      return job?.status === "Saved" ? [job] : [];
+      return job?.status === "Saved" && !ui.assist.active(job.id) ? [job] : [];
     });
   const refuse = (error) => ({ error });
   const unsaved = "Your computer could not save this.";
   const phone = {
-    state() {
+    state(apply) {
       if (ui.demo()) return { sample: true };
       if (!link) check();
       return {
         link: link || "checking",
         busy: busy?.label ?? "",
         problem: short(problemText),
+        // Older phone pages ignore these.
+        apply,
+        ...(apply ? ui.assist.remote.state() : {}),
         jobs: ready()
           .filter((x) => !isPicked(x))
           .slice(0, 60)
@@ -551,6 +555,21 @@ export function createHub(ui) {
       return ok ? { found: ready().filter((x) => x.match).length } : {};
     },
     stop: () => busy && api.cancel(busy.id),
+    async apply(keys) {
+      if (ui.demo()) return refuse("Your computer is showing sample data.");
+      const blocked = await ui.assist.remote.blocked();
+      if (blocked) return refuse(blocked);
+      const list = ready().filter((x) => keys.includes(x.key) && x.channel);
+      if (!list.length || list.length !== keys.length)
+        return refuse("The list has changed. Choose again.");
+      if (list.length > batch) return refuse(`Choose up to ${batch} jobs.`);
+      const ids = list.map((x) => keep(x).id);
+      if (!(await ui.save())) return refuse(unsaved);
+      ui.assist.begin(ids);
+      redraw();
+      return { started: ids.length };
+    },
+    assist: ui.assist.remote,
     async pick(keys, name) {
       if (ui.demo()) return refuse("Your computer is showing sample data.");
       const list = ready().filter((x) => keys.includes(x.key) && !isPicked(x));

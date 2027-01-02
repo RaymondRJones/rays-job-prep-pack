@@ -98,6 +98,7 @@ label {
   font-weight: 500;
 }
 input:not([type="checkbox"]),
+textarea,
 select {
   width: 100%;
   min-height: 48px;
@@ -227,11 +228,61 @@ footer {
   border-top: 1px solid var(--line-2);
   background: var(--surface);
 }
-footer button {
+footer:not([hidden]) {
   display: flex;
-  width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+footer button {
+  flex: 1 1 auto;
   max-width: 588px;
-  margin: 0 auto;
+}
+textarea {
+  min-height: 130px;
+  padding: 10px 12px;
+}
+.run {
+  padding: 14px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+}
+#sheet {
+  width: 100%;
+  max-width: 620px;
+  height: 100dvh;
+  max-height: none;
+  padding: calc(16px + env(safe-area-inset-top)) 16px
+    calc(16px + env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 0;
+}
+#sheet form {
+  gap: 20px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.tick {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+dl {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+}
+dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 dialog {
   width: min(560px, calc(100vw - 24px));
